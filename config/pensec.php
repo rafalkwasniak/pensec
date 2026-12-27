@@ -13,10 +13,16 @@ return [
         // this only ever bites a misbehaving or hostile client.
         'rate_limit_per_minute' => 30,
 
+        // Largest document that is analysed and turned into PDF documents.
+        // Every report up to December 2026 that was a good run is under 11 MB;
+        // the ones from 28 MB up carried the scanner's own bookkeeping by
+        // mistake. A larger document is still accepted and stored.
+        'max_analysis_bytes' => 20 * 1024 * 1024,
+
         // Lets a probe read how far its own report has got (GET by report id).
-        // Off until the owners of the API and of the probe both agree. With
+        // Part of the contract, so false is only an emergency switch. With
         // cached config or routes, rebuild the cache after changing it.
-        'progress_enabled' => env('PENSEC_REPORT_PROGRESS', false) === true,
+        'progress_enabled' => filter_var(env('PENSEC_REPORT_PROGRESS', true), FILTER_VALIDATE_BOOL),
 
         // Progress reads per minute per device, counted apart from submissions
         // so that asking too often can never block sending a report.

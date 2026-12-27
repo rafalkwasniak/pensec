@@ -2,6 +2,7 @@
 
 use App\Enums\ApiErrorCode;
 use App\Exceptions\ReportBelongsToAnotherDevice;
+use App\Exceptions\ReportContentDiffers;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\RememberLeadSource;
 use App\Http\Middleware\SetPanelLocale;
@@ -58,13 +59,19 @@ return Application::configure(basePath: dirname(__DIR__))
             );
         });
 
-        // An expected refusal, logged where it is raised; not an error of ours.
-        $exceptions->dontReport(ReportBelongsToAnotherDevice::class);
+        // Expected refusals, noted where they are raised; not errors of ours.
+        $exceptions->dontReport([ReportBelongsToAnotherDevice::class, ReportContentDiffers::class]);
 
         // Says nothing about the other device's report, not even its status.
         $exceptions->render(fn (ReportBelongsToAnotherDevice $exception) => ApiResponse::error(
             ApiErrorCode::ReportIdConflict,
             __('api.errors.report_id_conflict'),
+            409,
+        ));
+
+        $exceptions->render(fn (ReportContentDiffers $exception) => ApiResponse::error(
+            ApiErrorCode::ReportContentConflict,
+            __('api.errors.report_content_conflict'),
             409,
         ));
 

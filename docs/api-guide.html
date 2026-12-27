@@ -206,25 +206,62 @@ Content-Type: application/json
 
     <p>
         <code>status</code> is <code>received</code>, meaning the raw document is stored and nothing has been derived
-        from it yet. Parsing is a separate, later step, and more status values will appear as it lands.
+        from it yet. The report is then analysed in the background and the status becomes <code>parsing</code>, then
+        <code>parsed</code> or <code>failed</code>. A failed analysis is not a failed delivery: the document is stored
+        either way.
+    </p>
+
+    <p>
+        A document above <strong>20 MB</strong> is stored but not analysed, and no documents are produced from it. A
+        sound report stays well below that, even for a large network; a bigger one usually carries the scanner's own
+        bookkeeping rather than results.
     </p>
 
     <h3>Retrying is safe</h3>
 
     <p>
         If the connection drops mid-upload and the probe cannot tell whether the report arrived, it should simply send
-        the same request again. Submitting a <code>report_id</code> that is already stored answers <code>200</code>
+        the same document again, byte for byte. Submitting a document that is already stored answers <code>200</code>
         instead of <code>201</code>, with the details of the report stored first. Nothing is duplicated and nothing is
         overwritten.
     </p>
 
     <div class="note">
         <p>
-            <strong>The first document wins.</strong> If a retry carries different content under the same
-            <code>report_id</code>, the stored document is not replaced - the response describes what was already on
-            file. Use a new <code>report_id</code> for a new run, never for a corrected version of an old one.
+            <strong>One <code>report_id</code>, one document.</strong> Different content under a
+            <code>report_id</code> that is already stored is refused with <code>409</code> and
+            <code>report_content_conflict</code>; the document stored first stays. Write the body to a file once and
+            send that file on every attempt, and give every new document a new <code>report_id</code>.
         </p>
     </div>
+
+    <h2>Reading the progress</h2>
+
+    <p>
+        A probe can ask how far its own report has got with <code>GET /api/v1/reports/{report_id}</code> and the same
+        token:
+    </p>
+
+    <pre><code>{
+  "report_id": "0f1d4e9c-6a2b-4f7e-9d31-5c8ba0f2e7a4",
+  "payload_sha256": "9f2c4b7e1a05d38c...",
+  "schema_version": "3.0",
+  "report_partial": false,
+  "delivery":   { "state": "received", "changed_at": "2026-12-22T11:00:00Z", "reason": null },
+  "processing": { "state": "parsed", "changed_at": "2026-12-22T11:00:05Z", "reason": null },
+  "analysis":   { "state": "pending", "changed_at": "2026-12-22T11:00:00Z", "reason": "not_requested",
+                  "chunks_done": 0, "chunks_total": null },
+  "documents":  { "state": "pending", "changed_at": "2026-12-22T11:00:00Z", "reason": "not_requested",
+                  "document_ids": [] }
+}</code></pre>
+
+    <p>
+        This answer has no <code>success</code> and <code>message</code> fields; errors keep the usual envelope. The
+        four states are independent. <code>processing</code> is <code>null</code> until the analysis starts, and its
+        reason <code>report_too_large</code> means the document is above 20 MB. Documents are ordered by a person, so
+        <code>not_requested</code> can last for ever: do not wait for it in a loop. Reads are limited to 30 per minute
+        per probe, counted apart from submissions.
+    </p>
 
     <h2>When something fails</h2>
 
@@ -253,6 +290,19 @@ Content-Type: application/json
                 <td>403</td>
                 <td><code>device_disabled</code></td>
                 <td>Do not retry. An administrator switched this probe off.</td>
+            </tr>
+            <tr>
+                <td>404</td>
+                <td><code>report_not_found</code></td>
+                <td>Only when reading progress: this probe has no report with that <code>report_id</code>.</td>
+            </tr>
+            <tr>
+                <td>409</td>
+                <td><code>report_content_conflict</code></td>
+                <td>
+                    Do not retry. This probe already stored a different document under this <code>report_id</code>;
+                    the new one was not stored. Keep it and report the problem.
+                </td>
             </tr>
             <tr>
                 <td>409</td>
@@ -285,7 +335,7 @@ Content-Type: application/json
             <tr>
                 <td>500</td>
                 <td><code>server_error</code></td>
-                <td>Retry later. The report was not saved; the failure is on our side.</td>
+                <td>Retry later. The failure is on our side; a report being submitted was not saved.</td>
             </tr>
         </tbody>
     </table>
@@ -347,7 +397,7 @@ def submit(report: dict, token: str) -> None:
             time.sleep(30 * (attempt + 1))
             continue
 
-        raise RuntimeError(f"refused: {payload['code']}")   # 401, 403, 413, 415, 422</code></pre>
+        raise RuntimeError(f"refused: {payload['code']}")   # 401, 403, 409, 413, 415, 422</code></pre>
 
     <p>
         Note that the same <code>REPORT_ID</code> is reused across every attempt. That is what makes the retry loop
@@ -357,7 +407,7 @@ def submit(report: dict, token: str) -> None:
     <h2>What the API does not do</h2>
 
     <ul>
-        <li>It does not parse the report or require any field inside it.</li>
+        <li>It does not require any field inside the report, and never refuses one for its contents.</li>
         <li>It does not accept partial results while a scan is running.</li>
         <li>It does not push anything back to the probe, and never initiates a connection.</li>
         <li>It does not modify a stored document, ever.</li>

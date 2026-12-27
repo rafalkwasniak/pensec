@@ -65,7 +65,9 @@ class ReportProgress
         return match ($report->status) {
             ReportStatus::Received => null,
             ReportStatus::Parsed => self::state('parsed', $report->parsed_at ?? $report->updated_at),
-            ReportStatus::Failed => self::state('failed', $report->updated_at, 'parse_failed'),
+            ReportStatus::Failed => self::state(
+                'failed', $report->updated_at, $report->isTooLargeToAnalyse() ? 'report_too_large' : 'parse_failed',
+            ),
             ReportStatus::Parsing => self::abandoned($report->updated_at)
                 ? self::state('failed', $report->updated_at, 'parse_interrupted')
                 : self::state('parsing', $report->updated_at),

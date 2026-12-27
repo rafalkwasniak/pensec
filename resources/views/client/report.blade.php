@@ -29,7 +29,9 @@
 
     <section class="card mt-8 p-6">
         <h2 class="text-base font-semibold text-chrome">Dokumenty do pobrania</h2>
-        @if ($ready->isEmpty())
+        @if ($ready->isEmpty() && $report->isTooLargeToAnalyse())
+            <p class="mt-2 text-sm text-muted">{{ $report->tooLargeNotice() }}</p>
+        @elseif ($ready->isEmpty())
             <p class="mt-2 text-sm text-muted">Dokumenty PDF są w przygotowaniu i pojawią się tutaj po ukończeniu.</p>
         @else
             <div class="mt-4 flex flex-wrap gap-3">
@@ -53,7 +55,9 @@
         </section>
     @else
         <section class="card mt-8 p-6">
-            <p class="text-sm text-muted">Analiza tego badania jest w przygotowaniu.</p>
+            <p class="text-sm text-muted">
+                {{ $report->isTooLargeToAnalyse() ? $report->tooLargeNotice() : 'Analiza tego badania jest w przygotowaniu.' }}
+            </p>
         </section>
     @endif
 @endsection

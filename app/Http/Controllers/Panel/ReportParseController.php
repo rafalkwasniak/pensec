@@ -30,6 +30,10 @@ class ReportParseController extends Controller
             return back()->with('status', 'Analiza już trwa.');
         }
 
+        if ($report->isTooLargeToAnalyse()) {
+            return back()->with('status', $report->tooLargeNotice());
+        }
+
         $report->forceFill(['status' => ReportStatus::Received, 'parse_failure_reason' => null])->save();
 
         ParseReport::dispatch($report->id);
@@ -40,6 +44,12 @@ class ReportParseController extends Controller
     /** Throws away the derived findings and summary and queues a fresh pass. */
     public function reparse(Report $report): RedirectResponse
     {
+        // Before anything is cleared: what was derived earlier could not be
+        // derived again.
+        if ($report->isTooLargeToAnalyse()) {
+            return back()->with('status', $report->tooLargeNotice());
+        }
+
         $report->findings()->delete();
 
         $report->forceFill([
@@ -59,7 +69,7 @@ class ReportParseController extends Controller
     {
         return response()->json([
             'status' => $report->status->value,
-            'label' => $report->status->label(),
+            'label' => $report->statusLabel(),
             'in_progress' => $report->status->inProgress(),
             'parsed' => $report->status === ReportStatus::Parsed,
             'failure_reason' => $report->parse_failure_reason,

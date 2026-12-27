@@ -37,6 +37,10 @@ class ReportNarrativeController extends Controller
             return back()->with('status', 'Ten raport już się generuje.');
         }
 
+        if ($report->isTooLargeToAnalyse()) {
+            return back()->with('status', $report->tooLargeNotice());
+        }
+
         // Not stopped here when the budget would refuse: the job sends nothing
         // then, but prepares the document without the model's text.
         // Keeps the finished parts of a guide: only what is missing is paid for.
@@ -53,6 +57,10 @@ class ReportNarrativeController extends Controller
     {
         if ($report->narratives()->where('variant', $variant)->first()?->isBeingWritten()) {
             return back()->with('status', 'Ten raport już się generuje.');
+        }
+
+        if ($report->isTooLargeToAnalyse()) {
+            return back()->with('status', $report->tooLargeNotice());
         }
 
         if (($refusal = $budget->refusal($report->id)) !== null) {

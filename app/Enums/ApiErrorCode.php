@@ -14,6 +14,7 @@ enum ApiErrorCode: string
     case DeviceDisabled = 'device_disabled';
     case ReportNotFound = 'report_not_found';
     case ReportIdConflict = 'report_id_conflict';
+    case ReportContentConflict = 'report_content_conflict';
     case PayloadTooLarge = 'payload_too_large';
     case UnsupportedEncoding = 'unsupported_encoding';
     case RateLimitExceeded = 'rate_limit_exceeded';

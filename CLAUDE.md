@@ -99,16 +99,18 @@ Two things keep the contract honest, and both must stay:
   the request body exactly as sent - envelope included, gzip removed - so `payload_bytes`
   and `payload_sha256` match the probe's own file. `report` is the older form: the `report`
   object alone, canonically re-encoded. `Report::document()` returns the report either way.
-- Submission is idempotent on `report_uid`. The first document wins; a repeat answers
-  `200` with what is on file, **even when its content differs** - the contract says so, and
-  the probe retries anything that is not 2xx for ever. The race where two submissions pass
+- Submission is idempotent on `report_uid`. The first document wins; the same document again
+  answers `200` with what is on file. Different content under the same id is refused with
+  `409 report_content_conflict` (since 2026-12-27; before that it got `200`, which told the
+  probe a document was delivered that is stored nowhere). The probe keeps a report refused with
+  409 in its outbox and does not retry it. The race where two submissions pass
   the lookup together is settled by the unique index and handled in `ReportIntake`.
 
-- That rule holds **per device**. An id already used by another device is refused with `409
-  report_id_conflict`, which discloses nothing about the other report. Different content from
-  the same device still gets `200`, but `reports.conflict_*` counts it and the panel warns:
-  the later document is not stored anywhere. Rows with `payload_format = report` can warn
-  falsely on a retry, because their checksum is of the re-encoded document.
+- An id already used by another device is refused with a different code, `409
+  report_id_conflict`, which discloses nothing about the other report. Every content conflict is
+  also counted in `reports.conflict_*` and the panel warns. Rows with `payload_format = report`
+  cannot be compared (their checksum is of the re-encoded document), so there different content
+  still gets `200` and the warning may be false.
 
 **A report body is never decoded on the way in.** `json_decode` costs about 5.6 times the
 document, and the old path did it twice - once inside Laravel, which decodes every JSON body
@@ -159,10 +161,15 @@ including a 1970 date - a Raspberry Pi has no clock of its own, and a probe that
 reached NTP would otherwise report a delay measured in decades. Null renders as "nie
 podano" rather than as a zero.
 
-**Very large reports do not fit the cron worker.** Reading holds the document as one string, so
-the worker's 512 MB `memory_limit` ends somewhere between 80 and 112 MB of JSON; the process
-dies and the report ends up `failed`. The document is untouched. Run by hand with
-`-d memory_limit=1500M` such reports parse: 217 MB peaked at 851 MB.
+**Reports above 20 MB are stored but never analysed** (`pensec.reports.max_analysis_bytes`,
+Rafał's decision of 2026-12-27). Good runs stay under 11 MB; those from 28 MB up were a probe
+fault: `nuclei_results.scans`, the scanner's bookkeeping, or a flood of findings.
+`Report::isTooLargeToAnalyse()` guards the parse job, the narrative job, the panel buttons and
+`pensec:parse-reports`; the panel and the portal show `tooLargeNotice()`. The status is `failed`,
+with no new enum value, and `statusLabel()` names it properly. Seven older reports are above the
+limit; the findings and PDFs made before it stay available but cannot be made again. The limit also
+keeps the cron worker away from its 512 MB `memory_limit`, which ends between 80 and 112 MB of
+JSON; do not raise the memory instead.
 
 ### Devices and authentication
 
@@ -474,12 +481,12 @@ carries `auth.session`; `Auth::logoutOtherDevices()` alone re-hashes and nothing
 - The reference UI (Scalar) is vendored in `public/vendor/scalar/` rather than loaded from
   a CDN.
 
-### Report progress (switched off)
+### Report progress
 
-`GET /api/v1/reports/{report_id}` lets a probe read how far its report has got. The route is not
-registered unless `PENSEC_REPORT_PROGRESS=true`, and switching it on waits for an agreement with
-the probe's author. Its contract is separate, `docs/OpenAPI/openapi-odczyt-stanu.yaml`, and
-`ReportProgressTest` holds the code to it. `openapi.yaml` stays the contract in force.
+`GET /api/v1/reports/{report_id}` lets a probe read how far its own report has got. On since
+2026-12-27 and part of `openapi.yaml`; the answer has no `success`/`message` envelope, on purpose.
+`PENSEC_REPORT_PROGRESS=false` is an emergency switch that removes the route. `phpunit.xml` sets
+the variable, because otherwise the value in `.env` would decide whether the tests pass.
 
 ### Tunables
 

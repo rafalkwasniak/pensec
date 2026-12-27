@@ -11,7 +11,7 @@ use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** Switched off unless `pensec.reports.progress_enabled` is set. */
+/** Not routed at all while `pensec.reports.progress_enabled` is off. */
 class ReportProgressController extends Controller
 {
     public function show(Request $request, string $reportUid): JsonResponse
@@ -25,7 +25,7 @@ class ReportProgressController extends Controller
             return ApiResponse::error(ApiErrorCode::ReportNotFound, __('api.errors.report_not_found'), 404);
         }
 
-        // Without the envelope, as agreed for this operation.
+        // Without the envelope, as the contract says for this operation.
         return response()->json(ReportProgress::of($report));
     }
 }

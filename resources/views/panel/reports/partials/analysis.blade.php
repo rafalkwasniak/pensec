@@ -24,11 +24,18 @@
                 $status->inProgress() => 'border-ink-line text-muted',
                 default => 'border-warn-line text-warn',
             } }}">
-            {{ $status->label() }}
+            {{ $report->statusLabel() }}
         </span>
     </div>
 
-    @if ($status === ReportStatus::Failed && $report->parse_failure_reason)
+    @if ($report->isTooLargeToAnalyse())
+        <p class="mt-4 text-sm leading-relaxed text-warn">
+            {{ $report->tooLargeNotice() }}
+            @if ($status === ReportStatus::Parsed)
+                Poniżej widać analizę wykonaną przed wprowadzeniem limitu.
+            @endif
+        </p>
+    @elseif ($status === ReportStatus::Failed && $report->parse_failure_reason)
         <p class="mt-4 text-sm leading-relaxed text-warn">{{ $report->parse_failure_reason }}</p>
     @endif
 
@@ -36,7 +43,7 @@
         <p class="mt-5 text-sm text-muted">
             {{ $status === ReportStatus::Parsing ? 'Analiza w toku, strona odświeży się sama…' : 'Raport czeka w kolejce analizy, strona odświeży się sama…' }}
         </p>
-    @elseif ($status === ReportStatus::Failed)
+    @elseif ($status === ReportStatus::Failed && ! $report->isTooLargeToAnalyse())
         <div class="mt-5">
             <form method="POST" action="{{ route('panel.reports.parse.store', $report) }}">
                 @csrf
@@ -53,13 +60,15 @@
 
         {{-- Re-parsing lives at the foot of the section, away from the content,
              the same place "Wygeneruj od nowa" sits in the PDF section. --}}
-        <div class="mt-10 flex border-t border-ink-line pt-6">
-            <form method="POST" action="{{ route('panel.reports.parse.reparse', $report) }}"
-                  onsubmit="return confirm('Przeanalizować ten raport od nowa? Obecne ustalenia zostaną zastąpione.')">
-                @csrf
-                <button type="submit" class="text-sm text-muted transition hover:text-chrome">Przeanalizuj od nowa</button>
-            </form>
-        </div>
+        @unless ($report->isTooLargeToAnalyse())
+            <div class="mt-10 flex border-t border-ink-line pt-6">
+                <form method="POST" action="{{ route('panel.reports.parse.reparse', $report) }}"
+                      onsubmit="return confirm('Przeanalizować ten raport od nowa? Obecne ustalenia zostaną zastąpione.')">
+                    @csrf
+                    <button type="submit" class="text-sm text-muted transition hover:text-chrome">Przeanalizuj od nowa</button>
+                </form>
+            </div>
+        @endunless
     @endif
 </section>
 

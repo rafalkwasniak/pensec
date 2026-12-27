@@ -68,7 +68,7 @@
                                    class="font-mono text-xs text-brand hover:underline">{{ $report->report_uid }}</a>
                             </td>
                             <td class="px-5 py-4 text-muted">
-                                {{ $report->status->label() }}
+                                {{ $report->statusLabel() }}
 
                                 @if ($report->conflict_count > 0)
                                     <span class="mt-1 block text-xs text-warn">inna treść pod tym numerem</span>

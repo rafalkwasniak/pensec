@@ -1,5 +1,7 @@
 @php
     use App\Enums\NarrativeVariant;
+
+    $tooLarge = $report->isTooLargeToAnalyse();
 @endphp
 
 {{--
@@ -16,6 +18,14 @@
                 pochodzą wprost z zapisanego raportu; raporty różni język opisu, a przewodnik
                 naprawy rozpisuje usterki na kroki dla technika.
             </p>
+            @if ($tooLarge)
+                <p class="mt-4 max-w-2xl text-sm leading-relaxed text-warn">
+                    {{ $report->tooLargeNotice() }}
+                    @if ($report->narratives->contains(fn ($narrative) => $narrative->isReady()))
+                        Dokumenty utworzone wcześniej można nadal pobrać.
+                    @endif
+                </p>
+            @endif
         </div>
     </div>
 
@@ -65,7 +75,7 @@
                             {{ $variant->label() }}
                         </a>
 
-                        @if ($narrative->isPartial())
+                        @if ($narrative->isPartial() && ! $tooLarge)
                             <form method="POST" action="{{ route('panel.reports.narrative.store', [$report, $variant->value]) }}">
                                 @csrf
                                 <button type="submit" class="text-sm text-chrome transition hover:text-brand">
@@ -74,13 +84,15 @@
                             </form>
                         @endif
 
-                        <form method="POST" action="{{ route('panel.reports.narrative.regenerate', [$report, $variant->value]) }}"
-                              onsubmit="return confirm('Wygenerować ten raport od nowa? Obecna treść zostanie zastąpiona.')">
-                            @csrf
-                            <button type="submit" class="text-sm text-muted transition hover:text-chrome">
-                                Wygeneruj od nowa
-                            </button>
-                        </form>
+                        @unless ($tooLarge)
+                            <form method="POST" action="{{ route('panel.reports.narrative.regenerate', [$report, $variant->value]) }}"
+                                  onsubmit="return confirm('Wygenerować ten raport od nowa? Obecna treść zostanie zastąpiona.')">
+                                @csrf
+                                <button type="submit" class="text-sm text-muted transition hover:text-chrome">
+                                    Wygeneruj od nowa
+                                </button>
+                            </form>
+                        @endunless
                     @elseif ($status->inProgress() && $narrative->exists)
                         <span class="text-sm text-muted">Generowanie w toku, strona odświeży się sama&hellip;</span>
                     @else
@@ -91,13 +103,15 @@
                             </a>
                         @endif
 
-                        <form method="POST" action="{{ route('panel.reports.narrative.store', [$report, $variant->value]) }}">
-                            @csrf
-                            <button type="submit"
-                                    class="rounded-lg border border-ink-line px-4 py-2 text-sm text-chrome transition hover:border-brand">
-                                {{ $narrative->exists ? 'Spróbuj ponownie' : 'Wygeneruj' }}
-                            </button>
-                        </form>
+                        @unless ($tooLarge)
+                            <form method="POST" action="{{ route('panel.reports.narrative.store', [$report, $variant->value]) }}">
+                                @csrf
+                                <button type="submit"
+                                        class="rounded-lg border border-ink-line px-4 py-2 text-sm text-chrome transition hover:border-brand">
+                                    {{ $narrative->exists ? 'Spróbuj ponownie' : 'Wygeneruj' }}
+                                </button>
+                            </form>
+                        @endunless
                     @endif
                 </div>
             </div>

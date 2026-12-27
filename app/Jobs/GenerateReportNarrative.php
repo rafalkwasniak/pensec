@@ -75,6 +75,13 @@ class GenerateReportNarrative implements ShouldQueue
 
         $narrative->refresh();
 
+        // The panel does not offer it; this stops one queued any other way.
+        if ($report->isTooLargeToAnalyse()) {
+            $this->fail($narrative, $report->tooLargeNotice());
+
+            return;
+        }
+
         if ($this->variant->isRemediation()) {
             $this->writeGuide($report, $narrative, $deepSeek, $budget);
         } else {

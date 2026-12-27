@@ -73,6 +73,33 @@ class Report extends Model
         return $this->scanned_at?->diffInSeconds($this->received_at, false);
     }
 
+    /**
+     * Above the size that is analysed. Such a document is a fault of the probe,
+     * not a large network, so nothing is derived from it and no AI is paid for.
+     */
+    public function isTooLargeToAnalyse(): bool
+    {
+        return $this->payload_bytes > config('pensec.reports.max_analysis_bytes');
+    }
+
+    /** Why there is no analysis, in words the panel and the portal both show. */
+    public function tooLargeNotice(): string
+    {
+        return sprintf(
+            'Rozmiar raportu (%s MB) jest zbyt duży, aby wygenerować automatyczne podsumowanie i dokumenty. Limit wynosi %d MB.',
+            number_format($this->payload_bytes / 1048576, 1, ',', ' '),
+            intdiv(config('pensec.reports.max_analysis_bytes'), 1048576),
+        );
+    }
+
+    /** The status as the panel names it: too large is not an analysis that broke. */
+    public function statusLabel(): string
+    {
+        return $this->status === ReportStatus::Failed && $this->isTooLargeToAnalyse()
+            ? 'Zbyt duży do analizy'
+            : $this->status->label();
+    }
+
     public function device(): BelongsTo
     {
         return $this->belongsTo(Device::class);

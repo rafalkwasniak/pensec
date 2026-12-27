@@ -314,18 +314,22 @@ class SubmitReportTest extends TestCase
     {
         $this->activeDevice();
 
-        $first = $this->submit()->assertValidResponse(201)->json('data');
+        $this->submit()->assertValidResponse(201);
         $stored = $this->storedDocument();
 
         $changed = $this->payload();
         $changed['report']['discovered_hosts_count'] = 99;
 
-        // Different content under the same id is still a delivered run: the
-        // probe gets 200 and the checksum of what is on file, not an error it
-        // would retry for ever.
+        // An id names one document. A 200 here would tell the probe its later
+        // document was delivered, when it is stored nowhere.
         $this->submit($changed)
-            ->assertValidResponse(200)
-            ->assertJsonPath('data.payload_sha256', $first['payload_sha256']);
+            ->assertValidRequest()
+            ->assertValidResponse(409)
+            ->assertExactJson([
+                'success' => false,
+                'code' => 'report_content_conflict',
+                'message' => 'A different document is already stored under this report id.',
+            ]);
 
         $this->assertSame($stored, $this->storedDocument());
     }
@@ -340,14 +344,37 @@ class SubmitReportTest extends TestCase
 
         $changed = $this->payload();
         $changed['report']['discovered_hosts_count'] = 99;
-        $this->submit($changed)->assertValidResponse(200);
-        $this->submit($changed)->assertValidResponse(200);
+        $this->submit($changed)->assertValidResponse(409);
+        $this->submit($changed)->assertValidResponse(409);
 
         $report = Report::sole();
         $this->assertSame(2, $report->conflict_count);
         $this->assertSame(hash('sha256', json_encode($changed)), $report->conflict_sha256);
         $this->assertSame(strlen(json_encode($changed)), $report->conflict_bytes);
         $this->assertNotNull($report->conflict_at);
+    }
+
+    public function test_a_retry_after_a_conflict_still_finds_the_stored_document(): void
+    {
+        $this->activeDevice();
+        $first = $this->submit()->assertValidResponse(201)->json('data');
+
+        $changed = $this->payload();
+        $changed['report']['discovered_hosts_count'] = 99;
+        $this->submit($changed)->assertValidResponse(409);
+
+        $this->submit()->assertValidResponse(200)
+            ->assertJsonPath('data.payload_sha256', $first['payload_sha256']);
+    }
+
+    public function test_a_report_in_the_older_format_is_not_refused_on_a_retry(): void
+    {
+        // Its checksum is of the re-encoded document, so even the same bytes
+        // sent again look different.
+        $device = $this->activeDevice();
+        Report::factory()->for($device)->create(['report_uid' => self::REPORT_ID]);
+
+        $this->submit()->assertValidResponse(200);
     }
 
     public function test_a_report_id_used_by_another_device_is_refused_and_discloses_nothing(): void

@@ -9,7 +9,8 @@ info:
     A device runs its scan locally and, once the whole run is finished, submits
     one complete JSON report. The API authenticates the device by its token,
     identifies the run by a device-generated report id and stores the raw JSON
-    document without interpreting it.
+    document without interpreting it. The device can then read how far the
+    processing of its own report has got.
 
     Time zone: every timestamp returned by the API is UTC, formatted per
     RFC 3339 (`2026-08-16T13:38:12Z`).
@@ -26,7 +27,7 @@ servers:
 
 tags:
   - name: Reports
-    description: Submission of completed scan reports by devices.
+    description: Submission of completed scan reports by devices, and reading their progress.
 
 security:
   - DeviceToken: []
@@ -43,11 +44,18 @@ paths:
         after all its tests have finished.
 
         The submission is idempotent on `report_id`: the first submission wins
-        and is stored, and every later submission carrying the same `report_id`
-        returns `200` with the already stored report instead of creating a
-        duplicate. A device whose connection dropped mid-upload can therefore
-        retry safely. A `report_id` already used by a different device is refused
-        with `409`.
+        and is stored, and every later submission of the same document returns
+        `200` with the already stored report instead of creating a duplicate. A
+        device whose connection dropped mid-upload can therefore retry safely.
+
+        A `report_id` identifies one document. Sending different content under a
+        `report_id` this device has already used is refused with `409`
+        (`report_content_conflict`), and so is a `report_id` used by a different
+        device (`report_id_conflict`). Documents are compared by the SHA-256 of
+        the uncompressed body, so a retry has to repeat it byte for byte;
+        whether it is gzip-compressed makes no difference. Reports stored before
+        October 2026 in an earlier storage format cannot be compared this way
+        and still answer `200`.
 
         The request body is stored verbatim - the exact bytes the device sent,
         envelope included. The API does not parse the `report` object, does not
@@ -60,6 +68,9 @@ paths:
         ones: scanner output compresses roughly eightfold. Compression is
         transport only - the stored document, its size and its checksum are
         always those of the uncompressed body.
+
+        A document above 20 MB is stored like any other but is not analysed:
+        its `status` ends as `failed` and no documents are produced from it.
       parameters:
         - $ref: '#/components/parameters/ContentEncoding'
       requestBody:
@@ -78,13 +89,43 @@ paths:
         "403":
           $ref: '#/components/responses/DeviceDisabled'
         "409":
-          $ref: '#/components/responses/ReportIdConflict'
+          $ref: '#/components/responses/ReportConflict'
         "413":
           $ref: '#/components/responses/PayloadTooLarge'
         "415":
           $ref: '#/components/responses/UnsupportedEncoding'
         "422":
           $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+        "500":
+          $ref: '#/components/responses/ServerError'
+
+  /api/v1/reports/{report_id}:
+    get:
+      operationId: getReportProgress
+      tags:
+        - Reports
+      summary: Read how far a report has got
+      description: >
+        Four independent states of one report sent by the calling device. States
+        and reason codes only: findings and documents stay in the panel. Reading
+        never starts any work. Limited to 30 reads per minute per device,
+        separately from submissions.
+
+        The successful response is a plain object without the `success` and
+        `message` fields; errors use the same envelope as every other operation.
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      responses:
+        "200":
+          $ref: '#/components/responses/ReportProgress'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/DeviceDisabled'
+        "404":
+          $ref: '#/components/responses/ReportNotFound'
         "429":
           $ref: '#/components/responses/TooManyRequests'
         "500":
@@ -119,6 +160,15 @@ components:
           - identity
       example: gzip
 
+    ReportId:
+      name: report_id
+      in: path
+      required: true
+      description: The identifier the device sent with the submission.
+      schema:
+        type: string
+      example: 0f1d4e9c-6a2b-4f7e-9d31-5c8ba0f2e7a4
+
   schemas:
 
     Envelope:
@@ -150,7 +200,9 @@ components:
         - device_token_missing
         - device_token_invalid
         - device_disabled
+        - report_not_found
         - report_id_conflict
+        - report_content_conflict
         - payload_too_large
         - unsupported_encoding
         - rate_limit_exceeded
@@ -195,8 +247,9 @@ components:
         stored and queued for analysis, nothing derived yet. `parsing` means the
         asynchronous parse of the stored document is under way. `parsed` means it
         finished and the derived findings are available in the administration
-        panel. `failed` means the parse could not complete; the raw document is
-        unchanged and still the source of truth. Parsing never alters the stored
+        panel. `failed` means the parse could not complete, or was not attempted
+        because the document is above 20 MB; the raw document is unchanged and
+        still the source of truth. Parsing never alters the stored
         document, and a `failed` parse is still a successfully stored report, so
         this field is never an error signal - transport errors use the error
         envelope and HTTP status instead.
@@ -310,7 +363,7 @@ components:
             SHA-256 of the stored document, lowercase hex - the same value
             `sha256sum` gives for the uncompressed file the device submitted. On
             a repeated submission this is the checksum of the document stored
-            first, which is not necessarily the one just sent.
+            first.
       example:
         report_id: 0f1d4e9c-6a2b-4f7e-9d31-5c8ba0f2e7a4
         status: received
@@ -329,7 +382,181 @@ components:
             data:
               $ref: '#/components/schemas/Report'
 
+    Reason:
+      type: string
+      nullable: true
+      pattern: '^[a-z][a-z0-9_]{0,95}$'
+      description: >
+        Stable code explaining the state, or `null`. New codes may be added.
+        `parse_failed`, `parse_interrupted`: the document could not be read.
+        `report_too_large`: the document is above the size that is analysed.
+        `not_started`: nothing follows because reading failed. `not_requested`:
+        documents are ordered by a person in the panel, and some or all were not.
+        `analysis_failed`, `analysis_incomplete`: AI gave nothing, or not
+        everything. `document_failed`: a document could not be prepared.
+      example: not_requested
+
+    Delivery:
+      type: object
+      additionalProperties: false
+      required: [state, changed_at, reason]
+      properties:
+        state:
+          type: string
+          enum: [received]
+        changed_at:
+          type: string
+          format: date-time
+        reason:
+          $ref: '#/components/schemas/Reason'
+      example: { state: received, changed_at: "2026-12-22T11:00:00Z", reason: null }
+
+    Processing:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: Reading of the stored document; `null` until it starts.
+      required: [state, changed_at, reason]
+      properties:
+        state:
+          type: string
+          enum: [parsing, parsed, failed]
+        changed_at:
+          type: string
+          format: date-time
+        reason:
+          $ref: '#/components/schemas/Reason'
+      example: { state: parsed, changed_at: "2026-12-22T11:00:05Z", reason: null }
+
+    Analysis:
+      type: object
+      additionalProperties: false
+      description: >
+        Texts written by AI. `done` only when nothing is missing; `partial` when
+        some of it is.
+      required: [state, changed_at, reason, chunks_done, chunks_total]
+      properties:
+        state:
+          type: string
+          enum: [pending, running, done, partial, failed]
+        changed_at:
+          type: string
+          format: date-time
+        reason:
+          $ref: '#/components/schemas/Reason'
+        chunks_done:
+          type: integer
+          minimum: 0
+        chunks_total:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: "`null` until the whole work is planned."
+      example: { state: done, changed_at: "2026-12-22T11:06:00Z", reason: null, chunks_done: 5, chunks_total: 5 }
+
+    Documents:
+      type: object
+      additionalProperties: false
+      description: >
+        `generated` when all three documents can be downloaded in the panel, also
+        when some were made without AI text - `analysis` tells that apart. It is
+        not a statement that the client has been given access to them.
+      required: [state, changed_at, reason, document_ids]
+      properties:
+        state:
+          type: string
+          enum: [pending, generated, failed]
+        changed_at:
+          type: string
+          format: date-time
+        reason:
+          $ref: '#/components/schemas/Reason'
+        document_ids:
+          type: array
+          uniqueItems: true
+          description: >
+            Documents available now. An id changes when the document is made
+            again. It is not an address and cannot be used to download anything.
+          items:
+            type: string
+            minLength: 1
+      example:
+        state: generated
+        changed_at: "2026-12-22T11:06:00Z"
+        reason: null
+        document_ids: [client-20261222T110200Z, expert-20261222T110130Z, remediation-20261222T110600Z]
+
+    ReportProgress:
+      type: object
+      additionalProperties: false
+      required:
+        - report_id
+        - payload_sha256
+        - schema_version
+        - report_partial
+        - delivery
+        - processing
+        - analysis
+        - documents
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        payload_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of the stored document, as in the reply to the submission.
+        schema_version:
+          type: string
+          nullable: true
+          description: >
+            Version named by the report. `null` until the report is read, when
+            it names none, or when it was read before versions were recorded.
+        report_partial:
+          type: boolean
+          nullable: true
+          description: >
+            Whether the report calls its own scan incomplete. `null` until the
+            report is read, or when it does not say. Unrelated to `analysis`.
+        delivery:
+          $ref: '#/components/schemas/Delivery'
+        processing:
+          $ref: '#/components/schemas/Processing'
+        analysis:
+          $ref: '#/components/schemas/Analysis'
+        documents:
+          $ref: '#/components/schemas/Documents'
+      example:
+        report_id: 0f1d4e9c-6a2b-4f7e-9d31-5c8ba0f2e7a4
+        payload_sha256: 9f2c4b7e1a05d38c6e4f0b9a7d2c5e8f1b3a6c9d0e2f4a7b8c1d3e5f7a9b0c2d
+        schema_version: "3.0"
+        report_partial: false
+        delivery: { state: received, changed_at: "2026-12-22T11:00:00Z", reason: null }
+        processing: { state: parsed, changed_at: "2026-12-22T11:00:05Z", reason: null }
+        analysis: { state: pending, changed_at: "2026-12-22T11:00:00Z", reason: not_requested, chunks_done: 0, chunks_total: null }
+        documents: { state: pending, changed_at: "2026-12-22T11:00:00Z", reason: not_requested, document_ids: [] }
+
   responses:
+
+    ReportProgress:
+      description: Current progress of the report.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ReportProgress'
+          example:
+            report_id: 0f1d4e9c-6a2b-4f7e-9d31-5c8ba0f2e7a4
+            payload_sha256: 9f2c4b7e1a05d38c6e4f0b9a7d2c5e8f1b3a6c9d0e2f4a7b8c1d3e5f7a9b0c2d
+            schema_version: "3.0"
+            report_partial: true
+            delivery: { state: received, changed_at: "2026-12-22T11:00:00Z", reason: null }
+            processing: { state: parsed, changed_at: "2026-12-22T11:00:05Z", reason: null }
+            analysis: { state: partial, changed_at: "2026-12-22T11:06:00Z", reason: analysis_incomplete, chunks_done: 4, chunks_total: 5 }
+            documents:
+              state: generated
+              changed_at: "2026-12-22T11:06:00Z"
+              reason: null
+              document_ids: [client-20261222T110200Z, expert-20261222T110130Z, remediation-20261222T110600Z]
 
     ReportStored:
       description: >
@@ -351,7 +578,7 @@ components:
 
     ReportAlreadyStored:
       description: >
-        A report with this `report_id` was already stored, so nothing was
+        This document was already stored under this `report_id`, so nothing was
         written. The body describes the report stored first. Treat this as
         success - the run is delivered.
       content:
@@ -395,19 +622,47 @@ components:
             code: device_disabled
             message: This device is disabled.
 
-    ReportIdConflict:
+    ReportConflict:
       description: >
-        The `report_id` is already used by a report of a different device.
-        Nothing was stored, and nothing about the other report is disclosed.
-        Retrying the same `report_id` will not help.
+        The `report_id` is already taken, by one of two things. Nothing was
+        stored, and retrying the same request will not help.
+
+        `report_content_conflict`: this device already submitted a different
+        document under this `report_id`. The document stored first is kept. A
+        new run needs a new `report_id`.
+
+        `report_id_conflict`: the `report_id` is used by a report of a different
+        device. Nothing about that report is disclosed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            content:
+              summary: Different content from the same device
+              value:
+                success: false
+                code: report_content_conflict
+                message: A different document is already stored under this report id.
+            device:
+              summary: An id used by a different device
+              value:
+                success: false
+                code: report_id_conflict
+                message: This report id is already in use.
+
+    ReportNotFound:
+      description: >
+        This device has no such report. The answer is the same for an unknown
+        id, a malformed id and a report of another device.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
           example:
             success: false
-            code: report_id_conflict
-            message: This report id is already in use.
+            code: report_not_found
+            message: Report not found.
 
     PayloadTooLarge:
       description: >
@@ -457,8 +712,8 @@ components:
 
     TooManyRequests:
       description: >
-        The device sent too many submissions in a short window. Wait for the
-        period given in the `Retry-After` header before retrying.
+        The device sent too many requests of this kind in a short window. Wait
+        for the period given in the `Retry-After` header before retrying.
       content:
         application/json:
           schema:
@@ -470,8 +725,8 @@ components:
 
     ServerError:
       description: >
-        The report could not be stored because of a failure on our side. The
-        report was not saved - retrying later is the correct reaction.
+        A failure on our side; retrying later is the correct reaction. A report
+        being submitted was not saved.
       content:
         application/json:
           schema:
@@ -479,4 +734,4 @@ components:
           example:
             success: false
             code: server_error
-            message: The report could not be stored.
+            message: The request could not be completed.

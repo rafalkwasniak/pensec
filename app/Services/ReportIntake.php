@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\PayloadFormat;
 use App\Enums\ReportStatus;
 use App\Exceptions\ReportBelongsToAnotherDevice;
+use App\Exceptions\ReportContentDiffers;
 use App\Jobs\ParseReport;
 use App\Models\Device;
 use App\Models\Report;
@@ -21,8 +22,8 @@ class ReportIntake
 {
     /**
      * Stores one scan run. Idempotent on the report id: the first submission
-     * wins, later ones from the same device return what is already stored -
-     * whatever they carry. An id taken by another device is refused.
+     * wins and the same document sent again returns what is already stored. An
+     * id taken by another device, or by a different document, is refused.
      *
      * The document is written as gzip to a scratch name first and renamed into
      * place only once its row exists, so a file under a report's name always
@@ -31,6 +32,7 @@ class ReportIntake
      * @return array{report: Report, stored: bool}
      *
      * @throws ReportBelongsToAnotherDevice
+     * @throws ReportContentDiffers
      */
     public function store(Device $device, string $reportUid, UploadedReport $upload, ?string $sourceIp): array
     {
@@ -104,8 +106,9 @@ class ReportIntake
     }
 
     /**
-     * An id that is already taken. The same device gets its stored report back;
-     * content that differs from it is noted for the administrator.
+     * An id that is already taken. The same device sending the same document
+     * gets its stored report back; different content is noted for the
+     * administrator and refused.
      *
      * @return array{report: Report, stored: false}
      */
@@ -122,7 +125,7 @@ class ReportIntake
 
         if ($report->payload_sha256 !== $upload->sha256) {
             // The note is ours alone: failing to write it must not turn a
-            // delivered run into an error the probe would retry.
+            // clear refusal into a 500 the probe would retry.
             // Past the model, so updated_at keeps saying when processing moved.
             rescue(fn () => Report::whereKey($report->id)->toBase()->update([
                 'conflict_count' => DB::raw('conflict_count + 1'),
@@ -130,6 +133,12 @@ class ReportIntake
                 'conflict_bytes' => $upload->bytes(),
                 'conflict_sha256' => $upload->sha256,
             ]));
+
+            // The older format was re-encoded before it was hashed, so there a
+            // faithful retry looks different too and must not be refused.
+            if ($report->payload_format === PayloadFormat::Submission) {
+                throw new ReportContentDiffers;
+            }
         }
 
         return ['report' => $report, 'stored' => false];

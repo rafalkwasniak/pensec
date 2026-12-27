@@ -53,7 +53,7 @@
             ['Badanie', $report->scanned_at !== null ? $report->scanned_at->format('Y-m-d H:i:s').' UTC' : 'sonda nie podała'],
             ['Odebrano', $report->received_at->format('Y-m-d H:i:s').' UTC'],
             ['Czekało na sondzie', $lagLabel],
-            ['Stan', $report->status->label()],
+            ['Stan', $report->statusLabel()],
             ['Format raportu', App\Support\ReportMetadata::format($metadata)],
             ['Rozmiar', number_format($report->payload_bytes, 0, ',', ' ').' B'],
             ['Adres źródłowy', $report->source_ip ?? 'nieznany'],

@@ -20,7 +20,13 @@ class ParseReports extends Command
 
     public function handle(): int
     {
+        // Too large to analyse: queuing them again would only clear what an
+        // earlier run derived.
+        $limit = config('pensec.reports.max_analysis_bytes');
+        $skipped = Report::where('payload_bytes', '>', $limit)->count();
+
         $query = Report::query()
+            ->where('payload_bytes', '<=', $limit)
             ->when(! $this->option('all'), fn ($q) => $q->where('status', '!=', ReportStatus::Parsed->value));
 
         $count = 0;
@@ -43,6 +49,10 @@ class ParseReports extends Command
         });
 
         $this->components->info("Queued {$count} report(s) for analysis.");
+
+        if ($skipped > 0) {
+            $this->components->warn("Left out {$skipped} report(s) above the size limit for analysis.");
+        }
 
         return self::SUCCESS;
     }

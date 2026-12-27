@@ -53,6 +53,12 @@ class ParseReport implements ShouldQueue
             return;
         }
 
+        if ($report->isTooLargeToAnalyse()) {
+            $this->fail($report, $report->tooLargeNotice());
+
+            return;
+        }
+
         $report->forceFill(['status' => ReportStatus::Parsing, 'parse_failure_reason' => null])->save();
 
         try {

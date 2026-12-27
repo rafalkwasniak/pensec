@@ -9,31 +9,23 @@ use App\Models\Device;
 use App\Models\Report;
 use App\Models\ReportNarrative;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Spectator\Spectator;
 use Tests\TestCase;
 
-/** GET /reports/{id}: absent unless switched on, and then true to its own contract. */
+/** GET /reports/{id}: how far a report has got, true to the contract. */
 class ReportProgressTest extends TestCase
 {
     use RefreshDatabase;
 
     private const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
-    protected function tearDown(): void
+    protected function setUp(): void
     {
-        unset($_ENV['PENSEC_REPORT_PROGRESS'], $_SERVER['PENSEC_REPORT_PROGRESS']);
+        parent::setUp();
 
-        parent::tearDown();
-    }
-
-    /** Routes are registered while booting, so the switch has to be set before. */
-    private function switchOn(): void
-    {
-        $_ENV['PENSEC_REPORT_PROGRESS'] = $_SERVER['PENSEC_REPORT_PROGRESS'] = 'true';
-        $this->refreshApplication();
-        $this->artisan('migrate');
-        Spectator::using('openapi-odczyt-stanu.yaml');
+        Spectator::using('openapi.yaml');
     }
 
     private function read(string $id, ?string $token = self::TOKEN): TestResponse
@@ -41,17 +33,25 @@ class ReportProgressTest extends TestCase
         return $this->getJson("/api/v1/reports/{$id}", $token === null ? [] : ['Authorization' => "Bearer {$token}"]);
     }
 
-    public function test_the_route_does_not_exist_by_default(): void
+    public function test_the_emergency_switch_removes_the_route(): void
     {
-        $device = Device::factory()->withToken(self::TOKEN)->create();
-        $report = Report::factory()->for($device)->create();
+        // Routes are registered while booting, so the switch has to be set
+        // before; phpunit.xml keeps .env from overwriting it.
+        $before = [$_ENV['PENSEC_REPORT_PROGRESS'], $_SERVER['PENSEC_REPORT_PROGRESS'] ?? null];
+        $_ENV['PENSEC_REPORT_PROGRESS'] = $_SERVER['PENSEC_REPORT_PROGRESS'] = 'false';
 
-        $this->read($report->report_uid)->assertNotFound()->assertJsonMissing(['code' => 'report_not_found']);
+        try {
+            $this->refreshApplication();
+
+            $this->assertFalse(Route::has('api.v1.reports.progress'));
+            $this->assertTrue(Route::has('api.v1.reports.store'));
+        } finally {
+            [$_ENV['PENSEC_REPORT_PROGRESS'], $_SERVER['PENSEC_REPORT_PROGRESS']] = $before;
+        }
     }
 
     public function test_it_follows_a_report_from_receipt_to_documents(): void
     {
-        $this->switchOn();
         $report = Report::factory()->for(Device::factory()->withToken(self::TOKEN))->create();
 
         $this->read($report->report_uid)->assertValidRequest()->assertValidResponse(200)
@@ -79,7 +79,6 @@ class ReportProgressTest extends TestCase
 
     public function test_another_devices_report_looks_like_one_that_does_not_exist(): void
     {
-        $this->switchOn();
         Device::factory()->withToken(self::TOKEN)->create();
         $foreign = Report::factory()->create();
 
@@ -92,8 +91,18 @@ class ReportProgressTest extends TestCase
 
     public function test_it_needs_a_token(): void
     {
-        $this->switchOn();
-
         $this->read('0f1d4e9c-6a2b-4f7e-9d31-5c8ba0f2e7a4', null)->assertValidResponse(401);
+    }
+
+    public function test_it_says_that_a_report_is_too_large_to_analyse(): void
+    {
+        config(['pensec.reports.max_analysis_bytes' => 10]);
+        $report = Report::factory()->for(Device::factory()->withToken(self::TOKEN))->create();
+        (new ParseReport($report->id))->handle();
+
+        $this->read($report->report_uid)->assertValidResponse(200)
+            ->assertJsonPath('processing.state', 'failed')
+            ->assertJsonPath('processing.reason', 'report_too_large')
+            ->assertJsonPath('documents.reason', 'not_started');
     }
 }

@@ -13,9 +13,12 @@ opis słowny: `docs/api-guide.html`.
 | `GET /api/v1/reports/{report_id}` jest włączony i należy do `openapi.yaml` | Sonda może sprawdzić odbiór, analizę i dokumenty własnego raportu. Limit: 30 odczytów na minutę. |
 | Raport powyżej 20 MB (po rozpakowaniu) jest zapisywany, ale nie jest analizowany | Odczyt stanu zwraca `processing.state = failed` i `reason = report_too_large`. |
 
-`sender.sh` w kopii z 2026-10-18 traktuje każde `409` jako inną treść i zostawia raport w outbox
-bez ponawiania. To działa poprawnie z nowym zachowaniem. Pole `code` pozwala dodatkowo odróżnić
-oba przypadki w komunikacie.
+`sender.sh` w aktualnym firmware traktuje każde `409` jako `idempotency_conflict`, zostawia raport w
+outbox bez ponawiania i wysyła dalej pozostałe. To działa poprawnie z nowym zachowaniem API. Pole
+`code` pozwala dodatkowo odróżnić oba przypadki w komunikacie. Sprawdzone w realnym kodzie sondy, nie
+tylko w kopii październikowej: stara usterka z nieskończonym ponawianiem po `4xx` jest naprawiona
+(400/415/422 dają lokalny blocker `backend_contract_rejected` i przerwanie, bez pętli), a dowody NSE
+mają teraz poprawne polskie znaki (UTF-8).
 
 ## 2. Zmiany do przeniesienia do gałęzi autora
 
@@ -45,8 +48,16 @@ Siedem raportów z okresu od 4 października do 16 grudnia ma od 28 do 217 MB. N
 
 `scans` to księgowanie partii skanera (`template_shard_ledger`, listy prób), a nie wyniki.
 W sprawdzonych raportach od 23 grudnia `nuclei_results` ma najwyżej 1 MB, więc przyczyna wygląda na
-usuniętą. Do zrobienia: potwierdzić, że zmiana była celowa, i dodać po stronie sondy próg
-(na przykład 20 MB), po którym księgowanie zostaje na urządzeniu, a raport zawiera same podsumowania.
+usuniętą. Kod nowego firmware to potwierdza: domyślny format na przewodzie to projekcja AI
+(`normalized-ai-semantic-grouped-v2`), a `semantic_nuclei.py` sam opisuje się jako widok, w którym
+„raw JSONL artifacts remain lossless" lokalnie, czyli surowe partie skanera zostają na urządzeniu i
+nie trafiają już do dokumentu wysyłanego do API. Jedno zastrzeżenie: wszystkie raporty od 23 grudnia
+to przebiegi `operator_stop` (patrz 3.2), więc pełnego, ukończonego badania w tym małym rozmiarze
+jeszcze nie widzieliśmy. Do zrobienia: potwierdzić na jednym pełnym przebiegu, że rozmiar zostaje
+mały. Uwaga na przyszłość: format `lossless-v1` (v4, dziś bramkowany i niewysyłany) **niesie** surowe
+artefakty nuclei (`lossless_source_evidence.nuclei_artifacts[].records[].raw_json`), więc gdyby go
+kiedyś włączyć, bloat wróciłby tą drogą. Po stronie API chroni przed tym próg 20 MB analizy i zapis
+dosłowny bez dekodowania dużych dokumentów.
 
 ### 3.2 Żaden przebieg od 23 grudnia nie dobiegł końca (ważne)
 
@@ -63,7 +74,10 @@ Do sprawdzenia: czy sonda aktualizuje katalog przed badaniem.
 
 1. Czy treść raportu może się zmienić między próbami wysłania tego samego `report_id`
    (na przykład przez dopisanie czasu wysyłki)? Jeśli tak, druga próba dostanie teraz `409`.
-2. Czy wersja z odczytem stanu jest gotowa? W kopii z października nie ma takiego kodu.
+2. Odczyt stanu (`GET /api/v1/reports/{report_id}`): aktualny `sender.sh` **nie korzysta** z tego
+   endpointu (w senderze nie ma żadnego `GET`, potwierdzenie bierze z ciała odpowiedzi `POST`).
+   Endpoint jest po naszej stronie gotowy i opisany w kontrakcie, więc pytanie brzmi: czy autor chce
+   go używać (np. do sprawdzania analizy i dokumentów), czy zostaje nieużywany.
 3. Czy `operator_stop` w ostatnich raportach to testy?
 4. Czy klucz API sondy trafia do kopii i archiwów? W przekazanej kopii był plik `api_key.txt`.
    Po wymianie klucza w panelu plik należy wykluczyć z pakowania.

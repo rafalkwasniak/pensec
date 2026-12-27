@@ -52,7 +52,7 @@ usuniętą. Do zrobienia: potwierdzić, że zmiana była celowa, i dodać po str
 
 Wszystkie 14 raportów odebranych od 23 grudnia, z obu sond, ma wynik `operator_stop`. W ostatnim
 z nich po 9,4 godziny ukończone były 4 z 39 adresów. Do ustalenia: czy przebiegi były przerywane
-celowo, czy pełne badanie trwa zbyt długo. Wcześniejsze przebiegi trwały od 7 do 78 godzin.
+celowo, czy pełne badanie trwa zbyt długo. Pięć dłuższych przebiegów sprzed tej daty trwało od 7 do 78 godzin.
 
 ### 3.3 Nieaktualna baza szablonów (średnie)
 

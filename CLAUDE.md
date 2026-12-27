@@ -51,6 +51,20 @@ thread pool; `RAYON_NUM_THREADS=1` is baked into the `build` script, but a runaw
 still stalls the whole server. Run it capped (`timeout 120 npm run build`) and, if it does
 not finish, hand the command to Rafał to run in his own terminal.
 
+**The host has a low CloudLinux LVE process cap, and we are its only tenant.** The
+OS `ulimit -u` is huge and irrelevant; the binding limit is the per-account LVE
+NPROC/EP cap, which `ulimit` does not show. When it is hit every `fork` fails -
+`pcntl_fork(): Error 11`, `fork: retry: Resource temporarily unavailable`, Bash
+exit 1/254 - so `artisan tinker` and anything that forks (builds, parallel tests)
+stalls. Keep the live process count low even when running several agents: prefer
+the fork-free file tools over Bash, run PHP and shell one lean command at a time,
+and do not fan subagents out wide. A standalone `php script.php` (one process, no
+`pcntl_fork`) runs the app where `tinker` cannot. Clean up stale processes now and
+then (`ps -u host473413 --sort=-rss`, then `kill` - a shell builtin, so it needs
+no fork even while forks are failing); never kill `lsphps` (the live site), the
+VS Code server, or the current session's own process tree. The durable fix is
+raising the LVE NPROC/EP in WHM, which needs root.
+
 ---
 
 ## 3. Commands

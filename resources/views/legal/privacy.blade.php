@@ -41,7 +41,7 @@
             <section>
                 <h2 class="text-base font-semibold text-chrome">Administrator danych</h2>
                 <p class="mt-3">
-                    Administratorem danych osobowych jest <strong>[nazwa i adres administratora do uzupełnienia]</strong>.
+                    Administratorem danych osobowych jest Norbert Kwaśniak.
                     W sprawach dotyczących danych osobowych można kontaktować się pod adresem
                     <a href="mailto:norbert@kwasniak.org" class="text-brand hover:underline">norbert@kwasniak.org</a>.
                 </p>

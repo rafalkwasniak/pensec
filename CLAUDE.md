@@ -61,6 +61,7 @@ not finish, hand the command to Rafał to run in his own terminal.
 npm run lint:api                                # Spectral over the OpenAPI contract
 /usr/local/bin/php8.5 artisan pensec:create-admin   # first panel account, asks for a password
 /usr/local/bin/php8.5 artisan queue:work --stop-when-empty   # what the crontab runs each minute
+/usr/local/bin/php8.5 artisan pensec:ai           # AI usage and limits; `stop` / `start` is the emergency switch
 ```
 
 Tests run against in-memory SQLite (see `phpunit.xml`). **Never cache config on this
@@ -102,6 +103,12 @@ Two things keep the contract honest, and both must stay:
   `200` with what is on file, **even when its content differs** - the contract says so, and
   the probe retries anything that is not 2xx for ever. The race where two submissions pass
   the lookup together is settled by the unique index and handled in `ReportIntake`.
+
+- That rule holds **per device**. An id already used by another device is refused with `409
+  report_id_conflict`, which discloses nothing about the other report. Different content from
+  the same device still gets `200`, but `reports.conflict_*` counts it and the panel warns:
+  the later document is not stored anywhere. Rows with `payload_format = report` can warn
+  falsely on a retry, because their checksum is of the re-encoded document.
 
 **A report body is never decoded on the way in.** `json_decode` costs about 5.6 times the
 document, and the old path did it twice - once inside Laravel, which decodes every JSON body
@@ -151,6 +158,11 @@ hours out. `ScanTime` accepts only the formats it knows and returns null for any
 including a 1970 date - a Raspberry Pi has no clock of its own, and a probe that never
 reached NTP would otherwise report a delay measured in decades. Null renders as "nie
 podano" rather than as a zero.
+
+**Very large reports do not fit the cron worker.** Reading holds the document as one string, so
+the worker's 512 MB `memory_limit` ends somewhere between 80 and 112 MB of JSON; the process
+dies and the report ends up `failed`. The document is untouched. Run by hand with
+`-d memory_limit=1500M` such reports parse: 217 MB peaked at 851 MB.
 
 ### Devices and authentication
 
@@ -329,6 +341,20 @@ reports' own recommendations; both stay. It is not published on the landing page
 A database finding names its engine (`DB_ENGINES`) in `where`: without it the first generated
 guide fixed MySQL for an RCE the probe found in PostgreSQL.
 
+**The guide is written in parts.** `RepairPlan` groups actionable findings into problems
+(`FindingGroups`), numbers them once and stores that as `report_narratives.plan`; each request
+answers up to 15 problems and is kept in `report_narrative_parts`, one queued job per part, so
+"Uzupełnij brakujące" pays only for what is missing. The numbers must not move afterwards.
+Guides with `plan = null` predate this and keep rendering the old way.
+
+**Every paid request goes through `AiBudget`, and it fails closed.** `AI_ENABLED` plus every
+limit and price in `config/ai.php` must be set, or nothing is sent. The worst case is booked in
+`ai_calls` before sending and lowered to the real cost afterwards; an unanswered request stays
+booked in full. Three failures in a row pause everything for an hour. Changing the model in
+`config/services.php` means changing the prices too. After editing `.env`: `config:clear` and
+`queue:restart`. Without AI a document is still offered from the facts alone (`isFactsOnly()`),
+in the panel only - never to a client.
+
 **The queue needs its worker.** `QUEUE_CONNECTION=database` and a crontab entry runs
 `queue:work --stop-when-empty --timeout=330` every minute. Without it a click leaves the
 report `pending` for ever. The chain is `queue.connections.database.retry_after` (360) >
@@ -337,8 +363,9 @@ worker `--timeout` (330) > the job's `$timeout` (300) > `services.deepseek.timeo
 worker picked a slow job up again and, with `--tries=1`, failed it while it still ran.
 
 Two DeepSeek settings are scars, not preferences, and both are commented where they live:
-`max_tokens` is never sent (v4 reasoning tokens count against it and truncate the report
-silently), and `reasoning_effort` is pinned low. The same lesson is recorded in
+`max_tokens` is only a ceiling against a runaway answer (32 000, far above any real one, because
+v4 reasoning tokens count against it) and an answer that reaches it is a failure, never a short
+report; and `reasoning_effort` is pinned low. The same lesson is recorded in
 `device.ursalogic.pl`, which is worth reading before changing either.
 
 dompdf cannot read WebP, so the cover uses `public/images/pensec-logo-print.png` - flattened
@@ -446,6 +473,13 @@ carries `auth.session`; `Auth::logoutOtherDevices()` alone re-hashes and nothing
   keep those cases if the route is touched.
 - The reference UI (Scalar) is vendored in `public/vendor/scalar/` rather than loaded from
   a CDN.
+
+### Report progress (switched off)
+
+`GET /api/v1/reports/{report_id}` lets a probe read how far its report has got. The route is not
+registered unless `PENSEC_REPORT_PROGRESS=true`, and switching it on waits for an agreement with
+the probe's author. Its contract is separate, `docs/OpenAPI/openapi-odczyt-stanu.yaml`, and
+`ReportProgressTest` holds the code to it. `openapi.yaml` stays the contract in force.
 
 ### Tunables
 

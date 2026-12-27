@@ -99,6 +99,9 @@
                                 {{ implode(', ', array_slice($cves, 0, 8)) }}{{ count($cves) > 8 ? ' i '.(count($cves) - 8).' innych' : '' }}
                             </div>
                         @endif
+                        @if (! ($finding['confirmed'] ?? true))
+                            <div style="font-size:9px; color:#8a4b06; margin-top:3px;">ustalenie niepotwierdzone, najpierw zweryfikuj</div>
+                        @endif
                         @if ($finding['note'])
                             <div style="color:#55647f;">{{ $finding['note'] }}</div>
                         @endif

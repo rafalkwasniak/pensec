@@ -139,8 +139,9 @@ class ReportBrief
                 : count($group).' miejsc ('.self::listed(array_map(fn (int $i): string => FindingGroups::place($facts['findings'][$i]), $group), self::MAX_PLACES).')';
 
             $lines[] = sprintf(
-                '[%s] %s%s (źródło: %s)%s%s',
+                '[%s%s] %s%s (źródło: %s)%s%s',
                 mb_strtoupper(Severity::label($finding['level'])),
+                ($finding['confirmed'] ?? true) ? '' : ', NIEPOTWIERDZONE',
                 $where !== '' ? $where.': ' : '',
                 self::clip($finding['title'], self::MAX_FINDING),
                 $finding['source'],

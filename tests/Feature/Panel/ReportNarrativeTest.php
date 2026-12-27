@@ -8,6 +8,7 @@ use App\Jobs\GenerateReportNarrative;
 use App\Models\Report;
 use App\Models\ReportNarrative;
 use App\Models\User;
+use App\Services\NarrativePrompt;
 use App\Services\ReportFacts;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -312,6 +313,32 @@ class ReportNarrativeTest extends TestCase
         GenerateReportNarrative::dispatchSync($report->id, NarrativeVariant::Expert);
 
         Http::assertNothingSent();
+    }
+
+    /**
+     * A tool can print VULNERABLE while the probe keeps the result a candidate.
+     * Both the model and the reader have to be told, or the prose calls it proven.
+     */
+    public function test_an_unconfirmed_finding_is_marked_for_the_model_and_in_the_table(): void
+    {
+        $nse = fn (string $state, string $title): array => ['script' => 'http-vuln-test', 'port' => 8000, 'state' => $state,
+            'evidence_excerpt' => "VULNERABLE:\n{$title}\nState: VULNERABLE"];
+        $report = Report::factory()->withDocument([
+            'hosts' => ['192.0.2.20', '192.0.2.21'],
+            'nse_script_evidence' => [
+                '192.0.2.20' => [$nse('candidate', 'Suspected flaw')],
+                '192.0.2.21' => [$nse('confirmed', 'Proven flaw')],
+            ],
+        ])->create()->load('device');
+        $facts = ReportFacts::forReport($report);
+
+        $brief = NarrativePrompt::user($facts, $report);
+        $this->assertMatchesRegularExpression('/^\[\w+, NIEPOTWIERDZONE\] 192\.0\.2\.20 .*Suspected flaw/mu', $brief);
+        $this->assertMatchesRegularExpression('/^\[\w+\] 192\.0\.2\.21 .*Proven flaw/mu', $brief);
+        $this->assertStringContainsString('NIEPOTWIERDZONE nigdy nie nazywaj potwierdzonym', NarrativePrompt::system(NarrativeVariant::Expert));
+
+        $html = view('pdf.partials.wektory', ['facts' => $facts, 'variant' => NarrativeVariant::Expert])->render();
+        $this->assertSame(1, substr_count($html, 'ustalenie niepotwierdzone'));
     }
 
     /**

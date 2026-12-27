@@ -63,7 +63,9 @@ class NarrativePrompt
            podaje. "Na jednym z urządzeń" jest zabronione, gdy znasz adres. Gdy pozycja obejmuje
            wiele urządzeń, podaj ich liczbę i najwyżej trzy adresy; pełne listy dokłada system.
         7. Wagi ustaleń (krytyczne, wysokie, średnie) są już wyliczone i podane w zestawieniu.
-           Nie podnoś ich ani nie obniżaj i nie wymyślaj własnych.
+           Nie podnoś ich ani nie obniżaj i nie wymyślaj własnych. Ustalenia oznaczonego
+           NIEPOTWIERDZONE nigdy nie nazywaj potwierdzonym, nawet gdy wynik narzędzia zawiera słowo
+           VULNERABLE. Zalecenie dla niego zaczynaj od sprawdzenia, czy problem faktycznie występuje.
         8. Nie używaj długich myślników (— ani –) wewnątrz zdań. Pisz płynnym tekstem: w miejscu,
            w którym narzuca się myślnik, użyj przecinka, nawiasu albo podziel myśl na dwa zdania.
            Zwykły łącznik w nazwach własnych (NetNTLMv2, VLAN-y) jest dozwolony.

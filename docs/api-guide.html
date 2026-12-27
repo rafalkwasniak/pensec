@@ -255,6 +255,11 @@ Content-Type: application/json
                 <td>Do not retry. An administrator switched this probe off.</td>
             </tr>
             <tr>
+                <td>409</td>
+                <td><code>report_id_conflict</code></td>
+                <td>Do not retry unchanged. Another probe already used this <code>report_id</code>; nothing was stored.</td>
+            </tr>
+            <tr>
                 <td>413</td>
                 <td><code>payload_too_large</code></td>
                 <td>Do not retry unchanged. The document exceeds 256 MB uncompressed.</td>

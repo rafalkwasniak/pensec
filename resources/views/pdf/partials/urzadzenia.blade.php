@@ -32,7 +32,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach ($facts['hosts'] as $host)
+            @foreach (array_slice($facts['hosts'], 0, 300) as $host)
                 <tr>
                     <td class="mono">{{ $host['ip'] }}</td>
                     <td class="mono">{{ $host['mac'] ?? '—' }}</td>
@@ -61,6 +61,16 @@
             @endforeach
         </tbody>
     </table>
+
+    @if (count($facts['hosts']) > 300)
+        <div class="empty">
+            Tabela opisuje pierwsze 300 urządzeń. Poniżej same adresy pozostałych {{ count($facts['hosts']) - 300 }};
+            ich opis jest w raporcie źródłowym.
+        </div>
+        <p class="mono" style="font-size:9px; color:#55647f; word-wrap:break-word; line-height:1.9;">
+            {{ implode(', ', array_column(array_slice($facts['hosts'], 300), 'ip')) }}
+        </p>
+    @endif
 
     <p style="font-size:9px; color:#667a96;">
         Wykrytych urządzeń: <strong>{{ $totals['hosts_discovered'] }}</strong>,

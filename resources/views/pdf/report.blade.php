@@ -13,6 +13,9 @@
 
     $prose = NarrativePrompt::split($narrative->content ?? '');
 
+    // No text from the model at all: the template words what it can prove.
+    $withoutAi = $prose === [];
+
     /** Model output is untrusted input; markdown is rendered with HTML escaped. */
     $markdown = fn (?string $text): string => $text
         ? Str::markdown($text, ['html_input' => 'escape', 'allow_unsafe_links' => false])
@@ -75,7 +78,7 @@
             'title' => $repairing ? 'Plan naprawy' : 'Plan utrzymania',
             'description' => $repairing
                 ? 'Działania wynikające wyłącznie z ustaleń tego badania, uszeregowane od najpilniejszego.'
-                : 'Badanie nie wykazało ustaleń wymagających działania ani luk w pokryciu. Poniżej to, co warto utrzymać.',
+                : App\Support\Conclusion::nothingFound($facts).' Poniżej to, co warto utrzymać.',
         ],
     ];
 @endphp
@@ -233,9 +236,13 @@
         'Identyfikator badania' => $report->report_uid,
         'Data wykonania badania' => $facts['scan']['performed_at'] ?? '-',
         'Przebieg badania' => $facts['scan']['outcome_note'] ?? 'zakończone',
+        'Zakres badania' => App\Support\Conclusion::limited($facts)
+            ? 'częściowy'.(($totals['parts_excluded'] ?? 0) > 0 ? ', liczba testów pominiętych celowo: '.$totals['parts_excluded'] : '')
+            : null,
         'Adres sondy w badanej sieci' => $facts['scan']['orchestrator_ip'] ?? '-',
         'Raport odebrany' => $report->received_at->format('Y-m-d H:i:s').' UTC',
     ] as $label => $value)
+        @continue($value === null)
         <tr>
             <td style="padding:4px 0; color:#667a96; width:44%;">{{ $label }}</td>
             <td style="padding:4px 0; color:{{ $label === 'Przebieg badania' && ($facts['scan']['outcome_note'] ?? null) ? '#8a4b06' : '#0b1426' }};" class="{{ $label === 'Identyfikator badania' ? 'mono' : '' }}">{{ $value }}</td>
@@ -303,6 +310,13 @@
     </div>
 @endif
 
+@if ($withoutAi)
+    <div style="width:80%; margin:16px auto 0 auto; background:#fdf0d5; border-left:3px solid #d99a2b; padding:8px 12px; font-size:10px; color:#5b3d06;">
+        <strong>Dokument bez opisów AI.</strong> Zawiera komplet danych, wag i ustaleń wprost z badania sondą.
+        Nie zawiera omówienia, które zwykle im towarzyszy.
+    </div>
+@endif
+
 {{-- The summary used to sit here, but two paragraphs of prose overflowed the
      cover and left a near-empty page behind it. It has its own section now. --}}
 
@@ -323,6 +337,8 @@
 
     @if (isset($prose[$section['key']]))
         {!! $markdown($prose[$section['key']]) !!}
+    @elseif ($withoutAi)
+        @includeWhen(in_array($section['key'], ['podsumowanie', 'rekomendacje'], true), 'pdf.partials._bez_ai', ['key' => $section['key']])
     @else
         <div class="empty">Do tej sekcji nie powstał opis. Ustalenia powyżej pochodzą wprost z zapisanego raportu.</div>
     @endif

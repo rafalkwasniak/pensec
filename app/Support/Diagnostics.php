@@ -85,9 +85,27 @@ class Diagnostics
                 ],
             ],
         ],
+        'rogue_dhcpv6' => [
+            'label' => 'Obcy serwer DHCPv6',
+            'fields' => [
+                'rogue_dhcpv6_detected' => [
+                    'true' => 'Wykryto nieuprawniony serwer DHCPv6.',
+                    'false' => 'Nie wykryto nieuprawnionego serwera DHCPv6.',
+                    'concern' => true,
+                    'level' => Severity::HIGH,
+                ],
+            ],
+        ],
+        'control_plane_exposure' => ['label' => 'Protokoły routingu i bramy na porcie dostępowym'],
         'physical_port_security' => [
             'label' => 'Zabezpieczenie portu dostępowego',
             'fields' => [
+                'dtp_negotiation_enabled' => [
+                    'true' => 'Port negocjuje trunk (DTP). Można z niego wejść do innych sieci VLAN.',
+                    'false' => 'Port nie negocjuje trunku.',
+                    'concern' => true,
+                    'level' => Severity::HIGH,
+                ],
                 'dtp_trunking_active' => [
                     'true' => 'Port negocjuje trunk (DTP). Można z niego wejść do innych sieci VLAN.',
                     'false' => 'Port nie negocjuje trunku.',
@@ -98,7 +116,7 @@ class Diagnostics
                     'true' => 'Brak BPDU Guard. Podłączony przełącznik może przejąć rolę głównego w topologii.',
                     'false' => 'BPDU Guard jest włączony.',
                     'concern' => true,
-                    'level' => Severity::MEDIUM,
+                    'level' => Severity::HIGH,
                 ],
             ],
         ],
@@ -134,7 +152,17 @@ class Diagnostics
         'top_talkers_context' => ['label' => 'Warunki pomiaru ruchu'],
         'bandwidth' => ['label' => 'Przepustowość łącza'],
         'bandwidth_evidence' => ['label' => 'Przepustowość łącza'],
-        'wpad' => ['label' => 'WPAD (automatyczna konfiguracja proxy)'],
+        'wpad' => [
+            'label' => 'WPAD (automatyczna konfiguracja proxy)',
+            'fields' => [
+                'wpad_dns_record_present' => [
+                    'true' => 'W DNS istnieje wpis WPAD. Trzeba sprawdzić, czy wskazuje właściwy serwer.',
+                    'false' => 'W DNS nie ma wpisu WPAD.',
+                    'concern' => true,
+                    'level' => Severity::MEDIUM,
+                ],
+            ],
+        ],
     ];
 
     /** Readings of the bandwidth test, in the order a reader expects them. */
@@ -149,7 +177,7 @@ class Diagnostics
     private const HIDDEN_KEYS = ['operator_stop_checkpoint_capture', 'fatal_error'];
 
     /** Fields that are internal probe bookkeeping, shown to nobody. */
-    private const HIDDEN_FIELDS = ['error_bytes', 'error_sha256', 'error_redacted', 'scheduler'];
+    private const HIDDEN_FIELDS = ['error_bytes', 'error_sha256', 'error_redacted', 'error_traceback_omitted', 'scheduler'];
 
     /**
      * Plain-Polish labels for probe fields that have no dedicated spec above.
@@ -283,6 +311,11 @@ class Diagnostics
         }
 
         $entry['kind'] = 'fields';
+        $entry['fields'] = DiagnosticFindings::read($key, $value);
+
+        // The port answered a handshake, but not the test server behind it: a
+        // firewall can do that for every port, so it proves no way out.
+        $unproven = $key === 'egress_filtering' && isset($value['confirmation']) && $value['confirmation'] !== 'http_response_marker';
 
         foreach ($value as $field => $raw) {
             if ($field === 'error') {
@@ -298,6 +331,10 @@ class Diagnostics
             $described = self::field($key, (string) $field, $raw);
 
             if ($described !== null) {
+                if ($unproven) {
+                    $described = ['concern' => false, 'level' => Severity::INFO] + $described;
+                }
+
                 $entry['fields'][] = $described;
             }
         }
@@ -339,6 +376,11 @@ class Diagnostics
 
         if (is_array($raw)) {
             $items = array_filter($raw, is_scalar(...));
+
+            // Objects this code has no reading for: "none" would be untrue.
+            if ($items === [] && $raw !== []) {
+                return null;
+            }
 
             if ($items === []) {
                 return [
@@ -440,6 +482,9 @@ class Diagnostics
                 'level' => $concern ? Severity::ofProbeWord($severity) : Severity::INFO,
                 'gap' => false,
                 'known' => true,
+                // The probe itself calls this potential, not proven.
+                'ip' => is_string($entry['target'] ?? null) && $entry['target'] !== '' ? $entry['target'] : null,
+                'confirmed' => false,
             ];
         }
 

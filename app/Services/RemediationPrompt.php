@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Report;
+use App\Support\FindingGroups;
 use App\Support\Severity;
 
 /**
@@ -24,7 +25,13 @@ class RemediationPrompt
     /** Marker before each repair block, keyed by the finding's 1-based number. */
     private const MARKER = '### KROK:';
 
-    /** Repair steps are only asked for the findings worth acting on. */
+    /** Addresses quoted per device type; the document itself lists them all. */
+    private const MAX_PLACES = 10;
+
+    /** Content of a guide with an empty repair list; the template words it. */
+    public const NOTHING_TO_REPAIR = "### KROK: 0\nBrak usterek do naprawy.";
+
+    /** Findings shown by guides written before they were grouped. */
     private const MAX_FINDINGS = 40;
 
     public static function system(): string
@@ -40,7 +47,8 @@ class RemediationPrompt
         2. Zacznij od sposobu dostępu do urządzenia, dopasowanego do producenta, modelu i wersji
            oprogramowania. Rozróżnij urządzenie z panelem webowym (np. router SOHO, NAS, kamera) od
            urządzenia sterowanego z wiersza poleceń (np. przełącznik lub router Cisco z systemem IOS,
-           serwer z systemem Linux). Dla panelu webowego napisz, gdzie wejść i co kliknąć; dla
+           serwer z systemem Linux). Gdy usterka dotyczy kilku typów urządzeń, a sposób naprawy się
+           różni, podaj osobne, krótkie kroki dla każdego podanego typu. Dla panelu webowego napisz, gdzie wejść i co kliknąć; dla
            urządzenia terminalowego podaj konkretne polecenia do wykonania na tym sprzęcie. Zawsze
            wskaż, na co uważać, żeby nie przerwać pracy sieci.
         3. Jeśli dokładna ścieżka w panelu albo nazwa polecenia zależy od wersji oprogramowania i nie
@@ -66,74 +74,86 @@ class RemediationPrompt
     }
 
     /**
-     * The actionable findings, numbered, each with the device and service it was
-     * found on so the steps can be specific.
+     * The problems to repair, each with the devices it was found on so the steps
+     * can be specific. Numbers are the plan's own, whichever part asks.
      *
      * @param  array<string, mixed>  $facts
+     * @param  array{kinds: list<list<int>>, asked: int}|null  $plan
+     * @param  list<int>|null  $numbers  null asks for the whole plan at once
      */
-    public static function user(array $facts, Report $report): string
+    public static function user(array $facts, Report $report, ?array $plan = null, ?array $numbers = null): string
     {
-        $findings = self::actionable($facts);
+        $plan ??= RepairPlan::of($facts);
+        $numbers ??= RepairPlan::missing($plan, []);
 
-        if ($findings === []) {
-            return 'Badanie sondy '.$report->device->name.' (identyfikator '.$report->report_uid.') nie'
-                .' wykazało usterek wymagających naprawy. Napisz jedną linię: "### KROK: 0" i pod nią'
-                .' krótkie zdanie, że konfiguracja nie wymaga zmian, a sieć należy utrzymać w obecnym stanie.';
-        }
-
-        $hosts = [];
-
-        foreach ($facts['hosts'] as $host) {
-            $hosts[$host['ip']] = $host;
-        }
+        $hosts = array_column($facts['hosts'], null, 'ip');
 
         $lines = [
             'Badanie sondy '.$report->device->name.', identyfikator '.$report->report_uid.'.',
             'Oto usterki do naprawy. To jedyne dane, jakimi dysponujesz. Dla każdej napisz blok'
-                .' "### KROK: N" z konkretnymi krokami naprawy na wskazanym urządzeniu.',
+                .' "### KROK: N" z konkretnymi krokami naprawy na wskazanych urządzeniach.',
             '',
         ];
 
-        foreach ($findings as $index => $finding) {
-            $number = $index + 1;
-            $where = $finding['where'] !== null ? ' ('.$finding['where'].')' : '';
-            $lines[] = 'USTERKA '.$number.' ['.mb_strtoupper(Severity::label($finding['level'])).'] '
-                .($finding['ip'] ?? 'cała sieć').$where.': '.$finding['title'];
+        foreach ($numbers as $number) {
+            $kind = $plan['kinds'][$number - 1];
+            $findings = array_map(fn (int $index): array => $facts['findings'][$index], $kind);
+            $first = $findings[0];
+            $single = count($findings) === 1;
 
-            $host = $finding['ip'] !== null ? ($hosts[$finding['ip']] ?? null) : null;
-            $device = $host !== null ? self::device($host) : null;
+            $lines[] = 'USTERKA '.$number.' ['.mb_strtoupper(Severity::label($first['level'])).'] '
+                .($single ? ($first['ip'] ?? 'cała sieć').($first['where'] !== null ? ' ('.$first['where'].')' : '').': ' : '')
+                .$first['title'];
 
-            if ($device !== null) {
-                $lines[] = '  Urządzenie: '.$device;
+            $types = FindingGroups::devices($facts, $kind);
+
+            foreach (array_slice($types, 0, RepairPlan::MAX_TYPES, true) as $type => $places) {
+                $type = $type !== '' ? $type : ($single ? null : 'nierozpoznane');
+
+                if ($type !== null) {
+                    $lines[] = '  Urządzenie: '.$type;
+                }
+
+                if (! $single) {
+                    $lines[] = '  Miejsca ('.count($places).'): '.implode('; ', array_slice($places, 0, self::MAX_PLACES))
+                        .(count($places) > self::MAX_PLACES ? ' i '.(count($places) - self::MAX_PLACES).' innych' : '');
+                }
             }
 
-            $services = $host !== null ? self::services($host) : null;
+            if (count($types) > RepairPlan::MAX_TYPES) {
+                $lines[] = '  oraz '.(count($types) - RepairPlan::MAX_TYPES).' innych typów urządzeń - dodaj krótką procedurę ogólną.';
+            }
+
+            $services = $single && $first['ip'] !== null && isset($hosts[$first['ip']]) ? self::services($hosts[$first['ip']]) : null;
 
             if ($services !== null) {
                 $lines[] = '  Usługi na urządzeniu: '.$services;
             }
 
-            if ($finding['note'] !== null && $finding['note'] !== '') {
-                $lines[] = '  Szczegóły: '.$finding['note'];
+            if (($first['note'] ?? '') !== '') {
+                $lines[] = '  Szczegóły: '.$first['note'];
             }
 
-            if ($finding['cves'] !== []) {
-                $lines[] = '  CVE: '.implode(', ', array_slice($finding['cves'], 0, 8));
+            $cves = array_unique(array_merge(...array_column($findings, 'cves')));
+
+            if ($cves !== []) {
+                $lines[] = '  CVE: '.implode(', ', array_slice($cves, 0, 8));
             }
 
-            if (($finding['confirmed'] ?? true) === false) {
+            if (($first['confirmed'] ?? true) === false) {
                 $lines[] = '  Uwaga: ustalenie niepotwierdzone - najpierw zweryfikuj, czy występuje.';
             }
         }
 
         $lines[] = '';
-        $lines[] = 'Napisz bloki "### KROK: 1" … "### KROK: '.count($findings).'" w tej samej kolejności.';
+        $lines[] = 'Napisz po jednym bloku dla usterek o numerach: '.implode(', ', $numbers).', w tej kolejności i z tymi numerami.';
 
         return implode("\n", $lines);
     }
 
     /**
-     * The findings a technician acts on, in the report's own order, capped.
+     * The list guides without a stored plan were numbered by. Kept so those
+     * documents still match their steps to the right findings.
      *
      * @param  array<string, mixed>  $facts
      * @return list<array<string, mixed>>
@@ -146,6 +166,16 @@ class RemediationPrompt
         ));
 
         return array_slice($findings, 0, self::MAX_FINDINGS);
+    }
+
+    /** @param array<int, string> $steps by problem number */
+    public static function join(array $steps): string
+    {
+        return implode("\n\n", array_map(
+            fn (int $number, string $body): string => self::MARKER." {$number}\n{$body}",
+            array_keys($steps),
+            $steps,
+        ));
     }
 
     /**
@@ -174,24 +204,6 @@ class RemediationPrompt
         }
 
         return $blocks;
-    }
-
-    /**
-     * @param  array<string, mixed>  $host
-     */
-    private static function device(array $host): ?string
-    {
-        $parts = array_filter([
-            $host['vendor'] ?? null,
-            $host['model'] ?? null,
-            ($host['os'] ?? null) !== null ? 'system '.$host['os'] : null,
-        ]);
-
-        if ($parts === []) {
-            return null;
-        }
-
-        return implode(', ', $parts);
     }
 
     /**

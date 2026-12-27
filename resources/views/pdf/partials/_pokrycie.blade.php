@@ -22,4 +22,10 @@
             {{ Illuminate\Support\Str::ucfirst($group['phrase'] ?? 'test wykonał się częściowo') }}, więc wyniki poniżej mogą być niepełne.
         @endif
     </div>
+@elseif ($group['excluded'] ?? false)
+    <div class="empty">
+        {{ $group['ran']
+            ? 'Część tego testu pominięto celowo, więc wyniki poniżej dotyczą tylko sprawdzonego zakresu.'
+            : 'Tego testu nie wykonano celowo. Brak wyników w tej części nie oznacza, że nie ma tu problemów.' }}
+    </div>
 @endif

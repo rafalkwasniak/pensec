@@ -330,6 +330,50 @@ class SubmitReportTest extends TestCase
         $this->assertSame($stored, $this->storedDocument());
     }
 
+    public function test_different_content_under_a_used_id_is_noted_for_the_administrator(): void
+    {
+        $this->activeDevice();
+        $this->submit()->assertValidResponse(201);
+        $this->submit()->assertValidResponse(200);
+
+        $this->assertSame(0, Report::sole()->conflict_count, 'the same bytes again are a plain retry');
+
+        $changed = $this->payload();
+        $changed['report']['discovered_hosts_count'] = 99;
+        $this->submit($changed)->assertValidResponse(200);
+        $this->submit($changed)->assertValidResponse(200);
+
+        $report = Report::sole();
+        $this->assertSame(2, $report->conflict_count);
+        $this->assertSame(hash('sha256', json_encode($changed)), $report->conflict_sha256);
+        $this->assertSame(strlen(json_encode($changed)), $report->conflict_bytes);
+        $this->assertNotNull($report->conflict_at);
+    }
+
+    public function test_a_report_id_used_by_another_device_is_refused_and_discloses_nothing(): void
+    {
+        $this->activeDevice();
+        $first = $this->submit()->assertValidResponse(201)->json('data');
+        $stored = $this->storedDocument();
+
+        $otherToken = str_repeat('b', 64);
+        Device::factory()->withToken($otherToken)->create();
+
+        $response = $this->submit(token: $otherToken)
+            ->assertValidRequest()
+            ->assertValidResponse(409)
+            ->assertExactJson([
+                'success' => false,
+                'code' => 'report_id_conflict',
+                'message' => 'This report id is already in use.',
+            ]);
+
+        $this->assertStringNotContainsString($first['payload_sha256'], $response->getContent());
+        $this->assertSame(0, Report::sole()->conflict_count);
+        $this->assertSame($stored, $this->storedDocument());
+        $this->assertCount(1, Storage::disk('local')->allFiles());
+    }
+
     /**
      * A report whose file could not be put in place must not be acknowledged:
      * the probe deletes what it was told is stored.

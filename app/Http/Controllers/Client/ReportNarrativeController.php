@@ -14,7 +14,9 @@ use Symfony\Component\HttpFoundation\Response;
  * Serves a ready report PDF to the client who owns its device. Mirrors
  * Panel\ReportNarrativeController@show but is scoped by the device's client and
  * never writes: it reads the stored facts, or derives them without persisting
- * (Panel's facts() lazily saves - not wanted on a client download).
+ * (Panel's facts() lazily saves - not wanted on a client download). A document
+ * made without the model's text is not served here: sending it is the operator's
+ * decision.
  */
 class ReportNarrativeController extends Controller
 {

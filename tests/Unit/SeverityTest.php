@@ -121,7 +121,7 @@ class SeverityTest extends TestCase
 
         $levels = array_column($facts['findings'], 'level');
 
-        $this->assertSame([Severity::CRITICAL, Severity::HIGH, Severity::MEDIUM], $levels);
+        $this->assertSame([Severity::CRITICAL, Severity::HIGH, Severity::HIGH], $levels);
         $this->assertSame(3, $facts['actionable']);
         $this->assertSame(1, $facts['severity_counts'][Severity::CRITICAL]);
     }

@@ -14,10 +14,17 @@
 
     $outcomeLabel = match ($summary['scan']['outcome'] ?? null) {
         'operator_stop' => 'zatrzymane przez operatora',
-        'completed_with_module_errors' => 'ukończone z błędami części testów',
+        'completed_with_module_errors' => 'częściowe: błędy części testów',
+        'completed_with_operator_exclusions' => 'częściowe: zakres ograniczony celowo',
+        'completed_with_hardware_limits' => 'częściowe: ograniczenia sprzętowe sondy',
+        'completed_with_absent_devices' => 'częściowe: część urządzeń nie odpowiadała',
+        'completed_retest' => 'ponowny test wybranych obszarów',
+        'interrupted' => 'przerwane przed ukończeniem',
+        'timeout' => 'przerwane po przekroczeniu czasu',
+        'fatal_error' => 'przerwane przez błąd krytyczny',
         'completed' => 'ukończone',
         null => null,
-        default => $summary['scan']['outcome'],
+        default => 'częściowe: nieznany wynik ('.$summary['scan']['outcome'].')',
     };
 
     $levelClass = fn (string $level): string => match ($level) {
@@ -83,6 +90,44 @@
     </div>
 @endif
 
+@if (($summary['exclusions'] ?? []) !== [] || ($summary['to_verify'] ?? []) !== [] || ($summary['risks_enabled'] ?? []) !== [] || ($summary['probe_notes'] ?? []) !== [])
+    <div class="mt-4 space-y-3 text-sm">
+        @if (($summary['to_verify'] ?? []) !== [])
+            <details class="rounded-lg border border-ink-line p-3">
+                <summary class="cursor-pointer text-chrome">Do weryfikacji: {{ count($summary['to_verify']) }} (niewliczone do ustaleń)</summary>
+                <ul class="mt-2 list-disc pl-5 text-muted">
+                    @foreach ($summary['to_verify'] as $item)
+                        <li>{{ $item['ip'] ?? 'cała sieć' }} {{ $item['where'] }}: {{ $item['title'] }}</li>
+                    @endforeach
+                </ul>
+            </details>
+        @endif
+        @foreach ($summary['exclusions'] ?? [] as $exclusion)
+            <details class="rounded-lg border border-ink-line p-3">
+                <summary class="cursor-pointer text-chrome">{{ $exclusion['reason'] }}</summary>
+                <ul class="mt-2 list-disc pl-5 text-muted">
+                    @foreach ($exclusion['items'] as $item)
+                        <li>{{ $item }}</li>
+                    @endforeach
+                </ul>
+            </details>
+        @endforeach
+        @if (($summary['probe_notes'] ?? []) !== [])
+            <details class="rounded-lg border border-ink-line p-3">
+                <summary class="cursor-pointer text-chrome">Uwagi sondy do zakresu i wyników: {{ count($summary['probe_notes']) }}</summary>
+                <ul class="mt-2 list-disc pl-5 text-muted">
+                    @foreach ($summary['probe_notes'] as $note)
+                        <li>{{ $note }}</li>
+                    @endforeach
+                </ul>
+            </details>
+        @endif
+        @if (($summary['risks_enabled'] ?? []) !== [])
+            <p class="text-muted">Dopuszczone testy ryzykowne (nie oznacza to wykonania każdego z nich): {{ implode(', ', $summary['risks_enabled']) }}.</p>
+        @endif
+    </div>
+@endif
+
 {{-- Filter and search the findings. Shown only when the report has any. --}}
 @if ($findingLevels->isNotEmpty() || $findingSources->isNotEmpty())
     <form method="GET" action="{{ route($filterAction, $report) }}"
@@ -118,7 +163,7 @@
 
 @if ($findings->isEmpty())
     <p class="mt-6 text-sm text-muted">
-        {{ $filterLevel || $filterSource || $filterQuery ? 'Żadne ustalenie nie pasuje do filtra.' : 'Badanie nie wykazało ustaleń wymagających działania.' }}
+        {{ $filterLevel || $filterSource || $filterQuery ? 'Żadne ustalenie nie pasuje do filtra.' : App\Support\Conclusion::nothingFound($summary) }}
     </p>
 @else
     <div class="mt-5 overflow-x-auto">

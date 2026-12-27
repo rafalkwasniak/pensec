@@ -3,11 +3,15 @@
 namespace App\Services;
 
 use App\Models\Report;
+use App\Support\AuditScope;
 use App\Support\Diagnostics;
+use App\Support\ExposureFindings;
 use App\Support\NmapOutput;
 use App\Support\Polish;
+use App\Support\ProbeNotes;
 use App\Support\ReportSections;
 use App\Support\Severity;
+use App\Support\WebExposure;
 
 /**
  * Turns a stored report into the facts a document is allowed to state.
@@ -40,9 +44,11 @@ class ReportFacts
         'scan_time', 'scan_started_at', 'orchestrator_ip', 'discovered_hosts_count', 'hosts',
         'nmap_results', 'nmap_structured', 'asset_inventory', 'deep_vulnerabilities',
         'ics_ot_risks', 'service_fingerprints', 'nse_script_evidence', 'diagnostics', 'module_status',
-        'audit_group_status', 'report_summary', 'device_security_posture', 'cve_correlations',
+        'audit_group_status', 'audit_parts', 'report_summary', 'device_security_posture', 'cve_correlations',
         'smb_null_sessions', 'broadcast_poisoning_risks', 'nuclei_results',
         'default_credentials', 'ldap_leaks', 'infrastructure_risks', 'unattributed_identity_attempts',
+        // Read only by App\Support\ReportMetadata.
+        'schema_version', 'run_id', 'scan_finished_at', 'report_contract',
     ];
 
     /**
@@ -161,6 +167,7 @@ class ReportFacts
         'timeout' => 'test przekroczył limit czasu',
         'blocked' => 'test zablokowany przez zakres lub politykę badania',
         'partial' => 'test wykonany częściowo',
+        'unsupported_hardware' => 'sprzęt sondy nie pozwala na ten test',
         'disconnected_during_audit' => 'urządzenie zniknęło z sieci w trakcie badania',
     ];
 
@@ -174,9 +181,30 @@ class ReportFacts
         'completed' => null,
         'completed_with_module_errors' => 'Badanie zostało ukończone, ale część testów nie wykonała się poprawnie.',
         'completed_with_hardware_limits' => 'Badanie zostało ukończone, ale część testów ograniczyły możliwości sprzętowe sondy.',
+        'completed_with_operator_exclusions' => 'Badanie zostało ukończone w celowo ograniczonym zakresie: części testów nie wykonano. Wyniki dotyczą tylko sprawdzonego zakresu.',
+        'completed_retest' => 'Ponowny test po naprawie: sprawdzono tylko wybrane obszary, więc wyniki nie dotyczą całej sieci.',
+        'completed_with_absent_devices' => 'Badanie zostało ukończone, ale część urządzeń nie odpowiadała podczas skanowania portów.',
+        'interrupted' => 'Badanie zostało przerwane przed ukończeniem. Wyniki dotyczą tylko tego, co zdążono zapisać.',
         'operator_stop' => 'Badanie zostało przerwane przez operatora przed ukończeniem - wyniki są niepełne.',
         'timeout' => 'Badanie zostało przerwane po przekroczeniu dopuszczalnego czasu - wyniki są niepełne.',
         'fatal_error' => 'Badanie zostało przerwane przez błąd krytyczny - wyniki są niepełne.',
+    ];
+
+    /**
+     * Outcomes that describe a decision, not a hole: what was left out is
+     * listed under `exclusions`, so the sentence is not repeated as a gap.
+     */
+    private const CHOSEN_OUTCOMES = ['completed_with_operator_exclusions', 'completed_retest'];
+
+    /**
+     * Why the probe reduced a group, for the reasons that are neither a failure
+     * nor somebody's decision.
+     *
+     * @var array<string, string>
+     */
+    private const REDUCED_PHRASES = [
+        'device_absent_at_port_scan' => 'część urządzeń nie odpowiadała podczas skanowania portów',
+        'segment_wider_than_scope' => 'segment sieci jest szerszy niż zakres badania',
     ];
 
     /**
@@ -202,6 +230,9 @@ class ReportFacts
         $ics = self::icsEndpoints($document);
         $exposure = self::exposure($document, $coverage['groups']);
         $diagnostics = self::diagnostics($document);
+        $scope = AuditScope::read($document, $coverage['groups']);
+        $ranked = self::ranked($document, $deepFindings, $services, $ics, $exposure, $diagnostics, $coverage);
+        [$negativeChecks, $negativePairs] = self::negativeCveChecks($document);
 
         return [
             'scan' => [
@@ -209,6 +240,9 @@ class ReportFacts
                 'orchestrator_ip' => self::string($document, 'orchestrator_ip'),
                 'outcome' => $coverage['outcome'],
                 'outcome_note' => $coverage['outcome_note'],
+                // Anything but a plain `completed` is a partial report, an
+                // outcome this code has never heard of included.
+                'partial' => $coverage['outcome'] !== null && $coverage['outcome'] !== 'completed',
                 // The probe's own one-word verdict for the run, shown on the
                 // cover. Our own severity_counts drive the tiles; this is the
                 // probe's headline, kept beside them.
@@ -224,7 +258,18 @@ class ReportFacts
                 'ics_endpoints' => count($ics),
                 'exposure_findings' => array_sum(array_map(fn (array $m): int => count($m['findings']), $exposure)),
                 'modules_failed' => count(array_filter($exposure, fn (array $m): bool => $m['failed'])),
+                // Problems are counted once in severity_counts; these say how
+                // often they were seen, and how many sightings the probe's own
+                // module verified.
+                'occurrences' => array_sum(array_column($ranked['findings'], 'occurrences')),
+                'occurrences_verified' => array_sum(array_column($ranked['findings'], 'occurrences_verified')),
+                'cve_checks_negative' => $negativeChecks,
+                'cve_checks_negative_pairs' => $negativePairs,
+                'parts_excluded' => $scope['parts_excluded'],
             ],
+            'exclusions' => $scope['exclusions'],
+            'risks_enabled' => $scope['risks_enabled'],
+            ...ProbeNotes::read(self::map($document, 'report_summary')),
             'coverage' => $coverage['groups'],
             'hosts' => $hosts,
             'services' => $services,
@@ -233,7 +278,31 @@ class ReportFacts
             'fingerprints' => self::fingerprints($document),
             'exposure' => $exposure,
             'diagnostics' => $diagnostics,
-        ] + self::ranked($document, $deepFindings, $services, $ics, $exposure, $diagnostics, $coverage);
+        ] + $ranked;
+    }
+
+    /**
+     * CVE checks that came back "not vulnerable": work done, never a finding
+     * and never a promise that the device is safe.
+     *
+     * @param  array<string, mixed>  $document
+     * @return array{int, int} records, and distinct host-CVE pairs
+     */
+    private static function negativeCveChecks(array $document): array
+    {
+        $records = 0;
+        $pairs = [];
+
+        foreach (self::map($document, 'cve_correlations') as $ip => $correlation) {
+            foreach (is_array($correlation) && is_array($correlation['negative_results'] ?? null) ? $correlation['negative_results'] : [] as $check) {
+                if (is_array($check) && is_string($check['cve_id'] ?? null)) {
+                    $records++;
+                    $pairs[$ip.'|'.mb_strtoupper($check['cve_id'])] = true;
+                }
+            }
+        }
+
+        return [$records, count($pairs)];
     }
 
     /**
@@ -255,6 +324,7 @@ class ReportFacts
     private static function coverage(array $document): array
     {
         $groups = [];
+        $failedModules = self::failedModuleHosts($document);
 
         foreach (self::map($document, 'audit_group_status') as $key => $entry) {
             if (! is_array($entry)) {
@@ -265,6 +335,12 @@ class ReportFacts
             $ran = false;
             $skipped = false;
 
+            // The probe lists only the paths worth explaining and counts the
+            // rest. Paths it lists from outside module_status are configuration
+            // facts, so they do not prove that anything ran.
+            $counts = is_array($entry['coverage']['execution_path_counts'] ?? null) ? $entry['coverage']['execution_path_counts'] : [];
+            $okPaths = is_int($counts['ok'] ?? null) ? $counts['ok'] : 0;
+
             foreach (is_array($entry['evidence'] ?? null) ? $entry['evidence'] : [] as $evidence) {
                 $path = is_array($evidence) ? (string) ($evidence['path'] ?? '') : '';
                 $status = is_array($evidence) ? mb_strtolower((string) ($evidence['status'] ?? '')) : '';
@@ -272,6 +348,10 @@ class ReportFacts
                 // audit_plan.* and profile_semantics.* say a test was enabled,
                 // not that it ran.
                 if (! str_starts_with($path, 'module_status.') && ! str_starts_with($path, 'diagnostics.')) {
+                    if ($status === 'ok' && ! str_starts_with($path, 'audit_plan.')) {
+                        $okPaths--;
+                    }
+
                     continue;
                 }
 
@@ -284,7 +364,21 @@ class ReportFacts
                 }
             }
 
-            $groups[(string) $key] = self::group((string) $key, mb_strtolower((string) ($entry['status'] ?? '')), $ran, $hosts, $skipped);
+            $status = is_string($entry['status'] ?? null) ? mb_strtolower($entry['status']) : '';
+
+            if ($hosts === [] && in_array($status, ['partial', ...self::FAILED_STATUSES], true) && ! isset($entry['reason_code'])) {
+                $hosts = $failedModules[$key] ?? [];
+            }
+
+            $groups[(string) $key] = self::group(
+                (string) $key,
+                $status,
+                $ran || $okPaths > 0,
+                $hosts,
+                $skipped || $status === 'not_applicable',
+                is_string($entry['reason_code'] ?? null) ? $entry['reason_code'] : null,
+                isset($entry['interruption']),
+            );
         }
 
         if ($groups === []) {
@@ -333,28 +427,66 @@ class ReportFacts
             'outcome' => $outcome,
             'outcome_note' => $outcome === null
                 ? null
-                : (array_key_exists($outcome, self::OUTCOMES) ? self::OUTCOMES[$outcome] : 'Badanie zakończyło się stanem: '.self::humanise($outcome).'.'),
+                : (array_key_exists($outcome, self::OUTCOMES) ? self::OUTCOMES[$outcome] : 'Badanie zakończyło się stanem, którego ten system nie rozpoznaje ('.mb_substr($outcome, 0, 80).'). Raport należy traktować jako częściowy.'),
         ];
+    }
+
+    /**
+     * Hosts behind the modules the probe counts as failed, per group - for a
+     * group whose own evidence gives the numbers but not the addresses.
+     *
+     * @param  array<string, mixed>  $document
+     * @return array<string, array<string, string>>
+     */
+    private static function failedModuleHosts(array $document): array
+    {
+        $modules = self::map($document, 'report_summary')['execution_coverage']['problem_modules'] ?? null;
+        $hosts = [];
+
+        foreach (is_array($modules) ? $modules : [] as $status => $paths) {
+            foreach (array_filter((array) $paths, is_string(...)) as $path) {
+                $group = self::MODULE_GROUPS[substr($path, (int) strrpos($path, '.') + 1)] ?? null;
+                $ip = self::hostOfModule($path);
+
+                if ($group !== null && $ip !== null) {
+                    $hosts[$group][$ip] = (string) $status;
+                }
+            }
+        }
+
+        return $hosts;
     }
 
     /**
      * @param  array<string, string>  $hosts  address => status, for the hosts the group failed on
      * @return array<string, mixed>
      */
-    private static function group(string $key, string $status, bool $ran, array $hosts, bool $skipped = false): array
+    private static function group(string $key, string $status, bool $ran, array $hosts, bool $skipped = false, ?string $reasonCode = null, bool $interrupted = false): array
     {
         uksort($hosts, strnatcmp(...));
+
+        // The probe sets these codes only when nothing else went wrong in the
+        // group; a real failure keeps its status and carries no code.
+        $excluded = in_array($reasonCode, [AuditScope::DISABLED_BY_OPERATOR, AuditScope::RETEST_NOT_SELECTED], true)
+            && in_array($status, ['partial', 'skipped'], true);
+        $reduced = isset(self::REDUCED_PHRASES[$reasonCode ?? '']);
+        $problem = ! $excluded && (self::isProblem($status) || $reduced);
 
         return [
             'label' => self::AUDIT_GROUPS[$key] ?? self::MODULES[$key] ?? self::humanise($key),
             'status' => $status,
-            'problem' => self::isProblem($status),
+            'problem' => $problem,
             'ran' => $ran,
+            // Left out, whole or in part, by decision: not a failure, and not
+            // a clean result either.
+            'excluded' => $excluded,
+            'reason_code' => $reasonCode,
+            'interrupted' => $interrupted && $problem,
             // Every path said the test did not apply - no SMB service, nothing
             // to log in to. Neither a result nor a gap.
-            'skipped' => $skipped && ! $ran && ! self::isProblem($status),
+            'skipped' => $skipped && ! $ran && ! $problem && ! $excluded,
             'hosts' => array_keys($hosts),
-            'phrase' => self::STATUS_PHRASES[$status] ?? null,
+            'phrase' => self::REDUCED_PHRASES[$reasonCode ?? ''] ?? self::STATUS_PHRASES[$status] ?? ($problem ? self::STATUS_PHRASES['partial'] : null),
         ];
     }
 
@@ -384,8 +516,9 @@ class ReportFacts
     {
         $findings = [];
         $gaps = [];
+        $toVerify = [];
 
-        if ($coverage['outcome_note'] !== null) {
+        if ($coverage['outcome_note'] !== null && ! in_array($coverage['outcome'], self::CHOSEN_OUTCOMES, true)) {
             $gaps[] = self::gap($coverage['outcome_note'], 'Przebieg badania');
         }
 
@@ -414,8 +547,17 @@ class ReportFacts
             $groups = [];
         }
 
+        // What an interruption left unfinished is one fact about the run, not
+        // fifteen separate failures.
+        $interrupted = array_filter($groups, fn (array $g): bool => $g['interrupted']);
+
+        if ($interrupted !== []) {
+            $gaps[] = self::gap('Nie ukończono przed przerwaniem badania: '
+                .implode(', ', array_column($interrupted, 'label')), 'Przebieg badania');
+        }
+
         foreach ($groups as $group) {
-            if (! $group['problem']) {
+            if (! $group['problem'] || $group['interrupted']) {
                 continue;
             }
 
@@ -427,6 +569,18 @@ class ReportFacts
             };
 
             $gaps[] = self::gap($title, 'Przebieg badania', $group['hosts']);
+        }
+
+        ['silent' => $silent, 'incomplete' => $incomplete] = self::notAssessed($document);
+
+        if ($silent !== []) {
+            $gaps[] = self::gap(count($silent) === 1
+                ? 'Urządzenia nie oceniono: przestało odpowiadać w trakcie badania'
+                : 'Urządzeń nie oceniono ('.count($silent).'): przestały odpowiadać w trakcie badania', 'Przebieg badania', $silent);
+        }
+
+        if ($incomplete !== []) {
+            $gaps[] = self::gap('Ocena konfiguracji powstała bez części danych', 'Ocena konfiguracji urządzeń', $incomplete);
         }
 
         $cveGroups = self::cveGroups($document);
@@ -450,8 +604,13 @@ class ReportFacts
             // the bounded excerpt was cut before nmap's own State: line, the
             // grade reads INFO and would understate it. Floor it to high and
             // unconfirmed - never below what the probe asserts.
-            if (($finding['state'] ?? null) === 'vulnerable' && $grade['level'] === Severity::INFO) {
-                $grade = ['level' => Severity::HIGH, 'confirmed' => false, 'inconclusive' => false];
+            if (in_array($finding['state'] ?? null, ['vulnerable', 'confirmed'], true) && $grade['level'] === Severity::INFO) {
+                $grade = ['level' => Severity::HIGH, 'confirmed' => $finding['state'] === 'confirmed', 'inconclusive' => false];
+            }
+
+            // A verdict short of proof outweighs the script's own word.
+            if (in_array($finding['state'] ?? null, ['probable', 'candidate', 'unverified'], true)) {
+                $grade['confirmed'] = false;
             }
 
             // The probe also marks a script that ran but could not confirm as
@@ -487,7 +646,11 @@ class ReportFacts
         }
 
         foreach (self::structuredDeepFindings($document) as $finding) {
-            $findings[] = $finding;
+            if ($finding['candidate']) {
+                $toVerify[] = $finding;
+            } else {
+                $findings[] = $finding;
+            }
         }
 
         foreach (self::map($document, 'device_security_posture') as $ip => $posture) {
@@ -519,6 +682,22 @@ class ReportFacts
         }
 
         foreach ($cveGroups as $group) {
+            if ($group['unread']) {
+                $toVerify[] = self::finding(
+                    Severity::INFO,
+                    'Nie rozstrzygnięto '.count($group['cves']).' CVE w '.$group['software'].': wersji nie odczytano z urządzenia',
+                    $group['ip'],
+                    $group['port'] !== null ? 'port '.$group['port'] : null,
+                    'Korelacja wersji z bazą CVE',
+                    $group['cves'],
+                    false,
+                    null,
+                    candidate: true,
+                );
+
+                continue;
+            }
+
             $level = Severity::ofCvss($group['score'], $group['confirmed']);
 
             if ($level === Severity::INFO) {
@@ -578,6 +757,12 @@ class ReportFacts
         }
 
         foreach ($exposure as $module) {
+            // Nobody expected a result here: the test was left out, had nothing
+            // to examine, or its group already explains the hole.
+            if (! $module['present'] && ($module['excluded'] || $module['not_applicable'] || ($coverage['groups'][$module['group']]['problem'] ?? false))) {
+                continue;
+            }
+
             if (! $module['present']) {
                 $gaps[] = self::gap($module['label'].': sonda nie przekazała wyniku', 'Ekspozycja');
 
@@ -609,13 +794,14 @@ class ReportFacts
                     isset($finding['ip']) && is_scalar($finding['ip']) ? (string) $finding['ip'] : null,
                     isset($finding['template'], $finding['matches'])
                         ? $finding['template'].' ('.Polish::count($finding['matches'], 'trafienie', 'trafienia', 'trafień').')'
-                        : null,
+                        : (is_string($finding['where'] ?? null) ? $finding['where'] : null),
                     $module['label'],
                     [],
                     // A nuclei template match is an observation the contract is
                     // explicit must not be presented as a confirmed finding.
-                    ! isset($finding['template']),
-                    null,
+                    ! isset($finding['template']) && ($finding['confirmed'] ?? true) === true,
+                    is_string($finding['note'] ?? null) ? $finding['note'] : null,
+                    is_int($finding['occurrences'] ?? null) ? $finding['occurrences'] : 1,
                 );
             }
         }
@@ -644,14 +830,25 @@ class ReportFacts
                 $findings[] = self::finding(
                     $field['level'],
                     $field['label'] !== null ? $field['label'].': '.$field['value'] : $field['value'],
-                    null,
+                    $field['ip'] ?? null,
                     null,
                     $diagnostic['label'],
                     [],
-                    true,
+                    $field['confirmed'] ?? true,
                     null,
                 );
             }
+        }
+
+        // The probe saw something serious and nothing of that weight made it
+        // into the table. That is this code failing to read the report, and
+        // the document must not pass it off as a clean network.
+        $probeRisk = Severity::ofProbeWord(self::map($document, 'report_summary')['highest_observed_risk'] ?? null);
+
+        if (in_array($probeRisk, [Severity::CRITICAL, Severity::HIGH], true)
+            && array_filter($findings, fn (array $f): bool => Severity::actionable($f['level'])) === []) {
+            $gaps[] = self::gap('Sonda oceniła najwyższe ryzyko jako „'.mb_strtolower(Severity::label($probeRisk))
+                .'”, ale w zestawieniu nie ma ustalenia o takiej wadze. Raport wymaga sprawdzenia przez specjalistę', 'Niezgodność danych');
         }
 
         $gaps = self::mergeGaps($gaps);
@@ -670,6 +867,8 @@ class ReportFacts
 
         return [
             'findings' => $findings,
+            // Suspicions the probe could not confirm: shown, never counted.
+            'to_verify' => $toVerify,
             'gaps' => $gaps,
             'severity_counts' => $counts,
             'actionable' => $actionable,
@@ -680,7 +879,7 @@ class ReportFacts
             // Which closing section the document ends with. A network with gaps
             // in its coverage never gets the congratulatory ending, because
             // nobody can vouch for what was not examined.
-            'plan' => $actionable > 0 || $gaps !== [] ? 'repair' : 'maintain',
+            'plan' => $actionable > 0 || $gaps !== [] || $toVerify !== [] ? 'repair' : 'maintain',
         ];
     }
 
@@ -709,9 +908,12 @@ class ReportFacts
                     is_string($service['version'] ?? null) ? $service['version'] : null,
                 ]))) ?: 'oprogramowaniu nieznanej wersji';
                 $port = is_scalar($cve['port'] ?? null) ? $cve['port'] : null;
-                $key = $ip.'|'.$port.'|'.$software;
+                // The version came from the scanner's own rule, not from the
+                // device: neither a vulnerability nor an exclusion.
+                $unread = self::findingState($cve) === 'inconclusive' && ($cve['verification']['basis'] ?? null) === 'signature_literal_version';
+                $key = $ip.'|'.$port.'|'.$software.'|'.$unread;
 
-                $groups[$key] ??= ['ip' => (string) $ip, 'port' => $port, 'software' => $software, 'cves' => [], 'score' => 0.0, 'confirmed' => false];
+                $groups[$key] ??= ['ip' => (string) $ip, 'port' => $port, 'software' => $software, 'cves' => [], 'score' => 0.0, 'confirmed' => false, 'unread' => $unread];
                 $groups[$key]['cves'][] = mb_strtoupper($cve['cve_id']);
                 $groups[$key]['score'] = max($groups[$key]['score'], is_numeric($cve['cvss_score_reported'] ?? null) ? (float) $cve['cvss_score_reported'] : 0.0);
                 $groups[$key]['confirmed'] = $groups[$key]['confirmed']
@@ -759,7 +961,18 @@ class ReportFacts
                     $findings[] = $finding;
                 }
             } elseif (str_ends_with($key, '_web_fuzz')) {
-                $finding = self::webFuzzFinding($value, substr($key, 0, -9));
+                $ip = substr($key, 0, -9);
+                $rows = array_is_list($value) ? $value : [$value];
+                $verified = array_values(array_filter($rows, WebExposure::covers(...)));
+
+                foreach (WebExposure::read($verified) as $kind => $hits) {
+                    foreach ($hits as $hit) {
+                        $findings[] = self::webExposureFinding($hit, $ip, $kind === 'candidates');
+                    }
+                }
+
+                // Rows of older probes: a bare list of paths, nothing verified.
+                $finding = self::webFuzzFinding(array_values(array_filter($rows, fn (mixed $row): bool => ! WebExposure::covers($row))), $ip);
 
                 if ($finding !== null) {
                     $findings[] = $finding;
@@ -786,10 +999,25 @@ class ReportFacts
         $kinds = [
             'rce' => [Severity::CRITICAL, 'Potwierdzone zdalne wykonanie kodu na bazie danych (RCE)', 'Sonda wykonała polecenie systemowe przez usługę bazy danych.', ', '],
             'creds' => [Severity::CRITICAL, 'Złamane poświadczenia dostępu do bazy danych', 'Usługa przyjęła domyślne lub słabe hasło.', ', '],
-            'no_auth' => [Severity::HIGH, 'Baza danych dostępna bez uwierzytelnienia', null, ', '],
-            'empty_pw' => [Severity::HIGH, 'Konto bazy danych bez hasła', null, ', '],
-            'pii' => [Severity::HIGH, 'Dane wrażliwe dostępne w bazie danych', null, '; '],
+            'default_creds' => [Severity::CRITICAL, 'Domyślne hasło do bazy danych', 'Usługa przyjęła hasło ustawione fabrycznie.', ', '],
+            'no_auth' => [Severity::CRITICAL, 'Baza danych dostępna bez uwierzytelnienia', null, ', '],
+            'empty_pw' => [Severity::CRITICAL, 'Konto bazy danych bez hasła', null, ', '],
+            'pii' => [Severity::CRITICAL, 'Dane wrażliwe dostępne w bazie danych', null, '; '],
+            'metrics' => [Severity::MEDIUM, 'Dane o pracy usług dostępne bez logowania', 'Bez logowania można odczytać listę monitorowanych systemów.', ', '],
+            'names' => [Severity::MEDIUM, 'Nazwy baz danych dostępne bez logowania', 'Same nazwy, bez dostępu do danych.', ', '],
         ];
+
+        // The probe marks an account without a password as compromised as well;
+        // on the same engine that is one problem, and the more exact one stays.
+        if (isset($signals['creds'], $signals['empty_pw'])) {
+            $other = array_diff($signals['creds']['engines'], $signals['empty_pw']['engines']);
+
+            if ($other === []) {
+                unset($signals['creds']);
+            } else {
+                $signals['creds']['engines'] = array_values($other);
+            }
+        }
 
         $findings = [];
 
@@ -832,6 +1060,7 @@ class ReportFacts
         'influxdb' => 'InfluxDB',
         'prometheus' => 'Prometheus',
         'sap_hana' => 'SAP HANA',
+        'neo4j' => 'Neo4j',
     ];
 
     /**
@@ -850,6 +1079,9 @@ class ReportFacts
             $items = match ($key) {
                 'critical_rce_confirmed' => $item === true ? ['rce', []] : null,
                 'critical_no_auth' => $item === true ? ['no_auth', []] : null,
+                'default_credentials_confirmed' => $item === true ? ['default_creds', []] : null,
+                'metrics_no_auth' => $item === true ? ['metrics', []] : null,
+                'database_names_exposed' => $item === true ? ['names', []] : null,
                 'critical_compromised_credentials' => is_scalar($item) && (string) $item !== '' ? ['creds', []] : null,
                 'nse_empty_password_accounts' => ['empty_pw', array_values(array_filter((array) $item, is_string(...)))],
                 'deep_pii_radar' => ['pii', array_values(array_filter((array) $item, is_string(...)))],
@@ -872,6 +1104,32 @@ class ReportFacts
                 self::collectDbSignals($item, $acc, $name ?? $engine);
             }
         }
+    }
+
+    /**
+     * @param  array{level: string, title: string, path: string, urls: list<string>, occurrences: int}  $hit
+     * @return array<string, mixed>
+     */
+    private static function webExposureFinding(array $hit, string $ip, bool $candidate): array
+    {
+        $urls = array_values(array_unique(array_filter($hit['urls'])));
+        $where = implode(', ', array_slice($urls, 0, 4)).(count($urls) > 4 ? ' i '.(count($urls) - 4).' innych' : '');
+
+        return self::finding(
+            $hit['level'],
+            $hit['title'],
+            $ip,
+            $hit['path'],
+            'Aplikacje webowe',
+            [],
+            ! $candidate,
+            $candidate
+                ? 'Serwer odpowiada pod tym adresem, ale treści nie potwierdzono: '.$where
+                : 'Treść potwierdzona przez sondę: '.$where,
+            $hit['occurrences'],
+            $candidate ? 0 : $hit['occurrences'],
+            $candidate,
+        );
     }
 
     /**
@@ -973,13 +1231,19 @@ class ReportFacts
             $group = $groupKey !== null ? ($groups[$groupKey] ?? null) : null;
 
             $sorted = ['findings' => [], 'errors' => [], 'checked' => 0];
+            $switchedOff = $present && is_array($document[$key]) && self::anySwitchedOff($document[$key]);
 
             if ($present && $key === 'nuclei_results' && is_array($document[$key]) && isset($document[$key]['representation'])) {
                 $sorted = self::nuclei($document[$key]);
             } elseif ($present) {
                 $quiet = 0;
+                $value = $document[$key];
 
-                foreach (self::results($document[$key]) as $result) {
+                if (is_array($value)) {
+                    ['findings' => $sorted['findings'], 'rest' => $value] = ExposureFindings::read($key, $value);
+                }
+
+                foreach (self::results($value) as $result) {
                     match (self::classify($result)) {
                         'error' => $sorted['errors'][] = self::compact($result),
                         'finding' => $sorted['findings'][] = self::compact($result),
@@ -995,8 +1259,10 @@ class ReportFacts
             }
 
             $evidence = $sorted['findings'] !== [] || $sorted['checked'] > 0;
-            $notApplicable = $present && ! $evidence && $sorted['errors'] === [] && ($group['skipped'] ?? false);
-            $unverified = $groups !== [] && ! ($group['ran'] ?? false) && ! $notApplicable;
+            $notApplicable = ! $evidence && $sorted['errors'] === [] && ($group['skipped'] ?? false);
+            // Its own records may say so even when the rest of the group ran.
+            $excluded = ! $evidence && $sorted['errors'] === [] && ($switchedOff || (($group['excluded'] ?? false) && ! $group['ran']));
+            $unverified = $groups !== [] && ! ($group['ran'] ?? false) && ! $notApplicable && ! $excluded;
             $failed = $present && ! $evidence && ($sorted['errors'] !== [] || $unverified);
 
             $modules[$key] = [
@@ -1009,6 +1275,9 @@ class ReportFacts
                 'observations' => $sorted['observations'] ?? 0,
                 'failed' => $failed,
                 'not_applicable' => $notApplicable,
+                // The whole test was switched off, or only a part of it.
+                'excluded' => $excluded,
+                'reduced' => $present && ! $excluded && ($switchedOff || ($group['excluded'] ?? false)),
                 // Ran somewhere but not everywhere: a clean result covers only
                 // the part that ran, and the page has to say so.
                 'partial' => $present && ! $failed && ($sorted['errors'] !== [] || ($group['problem'] ?? false)),
@@ -1017,6 +1286,43 @@ class ReportFacts
         }
 
         return $modules;
+    }
+
+    /**
+     * A test left out by decision is not a test that found nothing.
+     *
+     * @param  array<array-key, mixed>  $records
+     */
+    private static function anySwitchedOff(array $records): bool
+    {
+        foreach ($records as $record) {
+            if (is_array($record) && ($record['status'] ?? null) === 'skipped' && ($record['reason_code'] ?? null) === AuditScope::DISABLED_BY_OPERATOR) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Devices the audit could not judge, by what the probe says about them.
+     *
+     * @param  array<string, mixed>  $document
+     * @return array{silent: list<string>, incomplete: list<string>}
+     */
+    private static function notAssessed(array $document): array
+    {
+        $with = fn (string $section, string $reason): array => array_map(strval(...), array_keys(array_filter(
+            self::map($document, $section),
+            fn (mixed $record): bool => is_array($record) && ($record['reason_code'] ?? null) === $reason,
+        )));
+
+        $silent = array_values(array_unique([
+            ...$with('ics_ot_risks', 'host_did_not_respond'),
+            ...$with('device_security_posture', 'host_did_not_respond'),
+        ]));
+
+        return ['silent' => $silent, 'incomplete' => array_values(array_diff($with('device_security_posture', 'posture_inputs_incomplete'), $silent))];
     }
 
     /**
@@ -1153,6 +1459,12 @@ class ReportFacts
 
         if (in_array($status, self::CLEAN_STATUSES, true) && $severity === null) {
             return 'checked';
+        }
+
+        // Stopped part-way and stated no result: neither a finding nor a
+        // clean check.
+        if ($status === 'partial' && $severity === null) {
+            return 'error';
         }
 
         return 'finding';
@@ -1425,7 +1737,9 @@ class ReportFacts
 
     /**
      * Whether a schema-3 NSE entry is worth attention. The probe's `state` is
-     * authoritative: `vulnerable` always, `not_vulnerable` never. An `observed`
+     * authoritative: `vulnerable` always, `not_vulnerable` never. Once verified,
+     * `state` holds the verdict instead, so a script that said NOT VULNERABLE
+     * arrives as `not_applicable`. An `observed`
      * script is only notable when it cited a CVE or its excerpt grades above
      * informational - an http-title or server-header stays an observation.
      *
@@ -1434,8 +1748,8 @@ class ReportFacts
     private static function nseNotable(?string $state, string $output, array $cves): bool
     {
         return match ($state) {
-            'not_vulnerable' => false,
-            'vulnerable' => true,
+            'not_vulnerable', 'false_positive', 'not_applicable' => false,
+            'vulnerable', 'confirmed' => true,
             default => $cves !== [] || Severity::ofScript($output)['level'] !== Severity::INFO,
         };
     }
@@ -1487,6 +1801,9 @@ class ReportFacts
         $entries = [];
 
         foreach (self::map($document, $key) as $ip => $list) {
+            // Either the bare list or a result object that carries it.
+            $list = is_array($list) && is_array($list['findings'] ?? null) ? $list['findings'] : $list;
+
             foreach (is_array($list) ? $list : [] as $entry) {
                 if (is_array($entry)) {
                     $entries[] = $entry + ['ip' => (string) $ip];
@@ -1594,7 +1911,7 @@ class ReportFacts
      * @param  list<string>  $cves
      * @return array<string, mixed>
      */
-    private static function finding(string $level, string $title, ?string $ip, ?string $where, string $source, array $cves, bool $confirmed, ?string $note): array
+    private static function finding(string $level, string $title, ?string $ip, ?string $where, string $source, array $cves, bool $confirmed, ?string $note, int $occurrences = 1, int $occurrencesVerified = 0, bool $candidate = false): array
     {
         return [
             'level' => $level,
@@ -1605,12 +1922,17 @@ class ReportFacts
             'cves' => $cves,
             'confirmed' => $confirmed,
             'note' => $note,
+            'occurrences' => $occurrences,
+            'occurrences_verified' => $occurrencesVerified,
+            'candidate' => $candidate,
         ];
     }
 
     private static function isProblem(string $status): bool
     {
-        return in_array($status, self::FAILED_STATUSES, true) || $status === 'partial';
+        // A status this code has never heard of is treated as partial, never as
+        // a finished test.
+        return $status !== '' && ! in_array($status, [...self::CLEAN_STATUSES, ...self::IGNORED_STATUSES], true);
     }
 
     /**

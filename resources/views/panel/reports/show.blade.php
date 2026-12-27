@@ -15,7 +15,37 @@
         $lagLabel = $lag === null
             ? 'nie do ustalenia'
             : ($lag < 0 ? '-' : '+').App\Support\Duration::compact(abs($lag));
+        $metadata = $report->summary['metadata'] ?? null;
+        $remarks = [...($metadata['problems'] ?? []), ...($metadata['notes'] ?? [])];
     @endphp
+
+    @if ($report->conflict_count > 0)
+        <div class="mt-8 rounded-lg border border-warn-line bg-warn-soft px-5 py-3 text-sm text-warn">
+            <p>
+                Sonda przysłała pod tym samym numerem inną treść (liczba prób: {{ $report->conflict_count }}, ostatnia
+                {{ $report->conflict_at?->format('Y-m-d H:i:s') }} UTC). Zachowany jest pierwszy dokument, późniejszy
+                nie został zapisany i może nadal być na sondzie.
+            </p>
+            <p class="mt-2 break-all font-mono text-xs">
+                {{ number_format($report->conflict_bytes, 0, ',', ' ') }} B, {{ $report->conflict_sha256 }}
+            </p>
+        </div>
+    @endif
+
+    @foreach ($report->summary['operator_notes'] ?? [] as $note)
+        <div class="mt-8 rounded-lg border border-warn-line bg-warn-soft px-5 py-3 text-sm text-warn">{{ $note }}</div>
+    @endforeach
+
+    @if ($remarks !== [])
+        <div class="mt-8 rounded-lg border border-warn-line bg-warn-soft px-5 py-3 text-sm text-warn">
+            <p>Uwagi do metadanych raportu. Raport został przyjęty i przeanalizowany mimo nich.</p>
+            <ul class="mt-2">
+                @foreach ($remarks as $remark)
+                    <li>{{ App\Support\ReportMetadata::label($remark) }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     <dl class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         @foreach ([
@@ -24,6 +54,7 @@
             ['Odebrano', $report->received_at->format('Y-m-d H:i:s').' UTC'],
             ['Czekało na sondzie', $lagLabel],
             ['Stan', $report->status->label()],
+            ['Format raportu', App\Support\ReportMetadata::format($metadata)],
             ['Rozmiar', number_format($report->payload_bytes, 0, ',', ' ').' B'],
             ['Adres źródłowy', $report->source_ip ?? 'nieznany'],
         ] as [$label, $value])

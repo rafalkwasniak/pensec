@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Report;
+use App\Support\Conclusion;
+use App\Support\FindingGroups;
 use App\Support\ResultText;
 use App\Support\Severity;
 use App\Support\TsharkEndpoints;
@@ -31,9 +33,18 @@ class ReportBrief
      * falls past the limit is what matters least; every other list is cut the
      * same way and says how much was left out.
      */
-    private const MAX_RANKED = 80;
+    private const MAX_RANKED = 120;
 
     private const MAX_LIST = 40;
+
+    /** Up to this many devices are described one by one, above it by type. */
+    private const DETAILED_HOSTS = 25;
+
+    /** Lines per list once devices and services are described by type. */
+    private const MAX_TYPES = 150;
+
+    /** Addresses quoted for one problem; the document's tables hold them all. */
+    private const MAX_PLACES = 10;
 
     /**
      * @param  array<string, mixed>  $facts
@@ -45,6 +56,7 @@ class ReportBrief
             self::totals($facts),
             self::ranked($facts),
             self::gaps($facts),
+            self::scope($facts),
             self::hosts($facts),
             self::services($facts),
             self::deepFindings($facts),
@@ -111,14 +123,20 @@ class ReportBrief
     private static function ranked(array $facts): string
     {
         if ($facts['findings'] === []) {
-            return 'USTALENIA WEDŁUG WAGI'."\n".'Badanie nie wykazało ustaleń wymagających działania.';
+            return 'USTALENIA WEDŁUG WAGI'."\n".Conclusion::nothingFound($facts);
         }
 
-        $lines = ['USTALENIA WEDŁUG WAGI (kolejność i wagi są już wyliczone - nie zmieniaj ich)'];
+        $lines = ['USTALENIA WEDŁUG WAGI (kolejność i wagi są już wyliczone - nie zmieniaj ich;'
+            .' ten sam problem na wielu urządzeniach jest jedną pozycją)'];
+        $groups = FindingGroups::of($facts['findings']);
 
-        foreach (array_slice($facts['findings'], 0, self::MAX_RANKED) as $finding) {
-            $where = implode(' ', array_filter([$finding['ip'], $finding['where']], fn ($part): bool => $part !== null));
-            $cves = array_slice($finding['cves'], 0, 10);
+        foreach (array_slice($groups, 0, self::MAX_RANKED) as $group) {
+            $finding = $facts['findings'][$group[0]];
+            $all = array_unique(array_merge(...array_map(fn (int $i): array => $facts['findings'][$i]['cves'], $group)));
+            $cves = array_slice($all, 0, 10);
+            $where = count($group) === 1
+                ? implode(' ', array_filter([$finding['ip'], $finding['where']], fn ($part): bool => $part !== null))
+                : count($group).' miejsc ('.self::listed(array_map(fn (int $i): string => FindingGroups::place($facts['findings'][$i]), $group), self::MAX_PLACES).')';
 
             $lines[] = sprintf(
                 '[%s] %s%s (źródło: %s)%s%s',
@@ -126,12 +144,12 @@ class ReportBrief
                 $where !== '' ? $where.': ' : '',
                 self::clip($finding['title'], self::MAX_FINDING),
                 $finding['source'],
-                $cves !== [] ? ' '.implode(', ', $cves).(count($finding['cves']) > count($cves) ? ' i '.(count($finding['cves']) - count($cves)).' innych CVE' : '') : '',
+                $cves !== [] ? ' '.implode(', ', $cves).(count($all) > count($cves) ? ' i '.(count($all) - count($cves)).' innych CVE' : '') : '',
                 $finding['note'] !== null ? ' Uwaga: '.$finding['note'] : '',
             );
         }
 
-        $lines[] = self::omitted(count($facts['findings']), self::MAX_RANKED, 'ustaleń o niższej wadze');
+        $lines[] = self::omitted(count($groups), self::MAX_RANKED, 'rodzajów ustaleń o niższej wadze');
 
         return implode("\n", array_filter($lines));
     }
@@ -164,6 +182,49 @@ class ReportBrief
     }
 
     /**
+     * What was left out by decision, what is only suspected, and the CVE checks
+     * that came back clean - none of it is a finding, and the model is told so.
+     *
+     * @param  array<string, mixed>  $facts
+     */
+    private static function scope(array $facts): string
+    {
+        $lines = [];
+
+        foreach ($facts['exclusions'] ?? [] as $exclusion) {
+            $lines[] = 'ZAKRES OGRANICZONY CELOWO: '.$exclusion['reason'].' To nie jest błąd testu ani wynik czysty:'
+                .' NIE WOLNO napisać, że w tych obszarach nie ma podatności. '.self::listed($exclusion['items'], 30).'.';
+        }
+
+        if (($facts['to_verify'] ?? []) !== []) {
+            $lines[] = 'DO WERYFIKACJI (niepotwierdzone; nie wliczaj do ustaleń i nie nazywaj podatnością):';
+
+            foreach (array_slice($facts['to_verify'], 0, self::MAX_LIST) as $item) {
+                $lines[] = '- '.trim(($item['ip'] ?? '').' '.$item['where']).': '.$item['title'];
+            }
+
+            $lines[] = self::omitted(count($facts['to_verify']), self::MAX_LIST, 'pozycji do weryfikacji');
+        }
+
+        if (($facts['totals']['cve_checks_negative'] ?? 0) > 0) {
+            $lines[] = 'Sprawdzenia CVE bez wykazanej podatności: '.$facts['totals']['cve_checks_negative']
+                .'. Nie są ustaleniami i nie dowodzą bezpieczeństwa urządzenia poza tymi sprawdzeniami.';
+        }
+
+        if (($facts['risks_enabled'] ?? []) !== []) {
+            $lines[] = 'Dopuszczone testy ryzykowne (dopuszczenie nie dowodzi wykonania): '.self::listed($facts['risks_enabled'], 30).'.';
+        }
+
+        if (($facts['probe_notes'] ?? []) !== []) {
+            $lines[] = 'UWAGI SONDY O OGRANICZENIACH (dokument przytacza je dosłownie w osobnej ramce; w podsumowaniu powiedz'
+                .' konkretnie, czego nie sprawdzono, i nie skracaj tego do „badanie zakończono z ograniczeniami”):';
+            array_push($lines, ...array_map(fn (string $note): string => '- '.$note, $facts['probe_notes']));
+        }
+
+        return implode("\n", array_filter($lines));
+    }
+
+    /**
      * @param  array<string, mixed>  $facts
      */
     private static function hosts(array $facts): string
@@ -173,12 +234,14 @@ class ReportBrief
         }
 
         $lines = ['URZĄDZENIA'.self::notRun($facts, 'port_scanning')];
+        $byType = count($facts['hosts']) > self::DETAILED_HOSTS;
+        $types = [];
 
         foreach ($facts['hosts'] as $host) {
-            $parts = [$host['ip']];
+            $parts = [];
             $identity = trim(implode(' ', array_filter([$host['vendor'] ?? null, $host['model'] ?? null])));
 
-            if ($host['mac'] !== null) {
+            if ($host['mac'] !== null && ! $byType) {
                 $parts[] = 'MAC '.$host['mac'];
             }
 
@@ -195,16 +258,36 @@ class ReportBrief
                 ! $host['scanned'] => 'nie objęty skanowaniem portów',
                 ! $host['reachable'] => 'nie odpowiedział podczas skanowania portów',
                 $host['open_ports'] === [] => 'osiągalny, brak otwartych portów',
+                $byType => 'osiągalny, ma otwarte porty',
                 default => 'osiągalny, otwarte porty: '.implode(', ', array_map(
                     fn (array $p): string => $p['port'].'/'.$p['transport'],
                     $host['open_ports'],
                 )),
             };
 
-            $lines[] = implode(', ', $parts);
+            $description = implode(', ', $parts);
+            $types[$byType ? $description : $host['ip'].', '.$description][] = $host['ip'];
         }
 
-        return implode("\n", $lines);
+        return implode("\n", [...$lines, ...($byType ? self::counted($types, 'typów urządzeń') : array_keys($types))]);
+    }
+
+    /**
+     * One line per description with the devices it fits, most common first.
+     *
+     * @param  array<string, list<string>>  $types
+     * @return list<string>
+     */
+    private static function counted(array $types, string $what): array
+    {
+        uasort($types, fn (array $a, array $b): int => count($b) <=> count($a));
+        $lines = [];
+
+        foreach (array_slice($types, 0, self::MAX_TYPES, true) as $description => $ips) {
+            $lines[] = $description.': '.count($ips).' szt. ('.self::listed($ips, 5).')';
+        }
+
+        return array_values(array_filter([...$lines, self::omitted(count($types), self::MAX_TYPES, $what)]));
     }
 
     /**
@@ -212,25 +295,31 @@ class ReportBrief
      */
     private static function services(array $facts): string
     {
+        if ($facts['services'] === [] && array_filter($facts['hosts'], fn (array $h): bool => $h['scanned']) === []) {
+            return 'OTWARTE USŁUGI'."\n".'Raport nie zawiera wyników skanowania portów - NIE WOLNO napisać, że nie ma otwartych portów.';
+        }
+
         if ($facts['services'] === []) {
             return 'OTWARTE USŁUGI'.self::notRun($facts, 'port_scanning')."\n".'Żadne urządzenie nie wystawiło otwartego portu.';
         }
 
         $lines = ['OTWARTE USŁUGI'.self::notRun($facts, 'port_scanning')];
+        $byType = count($facts['hosts']) > self::DETAILED_HOSTS;
+        $types = [];
 
         foreach ($facts['services'] as $service) {
-            $lines[] = sprintf(
-                '%s %s/%s %s%s (stan: %s)',
-                $service['ip'],
+            $description = sprintf(
+                '%s/%s %s%s (stan: %s)',
                 $service['port'],
                 $service['transport'],
                 $service['service'],
                 $service['version'] !== null ? ' - '.$service['version'] : '',
                 $service['state'],
             );
+            $types[$byType ? $description : $service['ip'].' '.$description][] = $service['ip'];
         }
 
-        return implode("\n", $lines);
+        return implode("\n", [...$lines, ...($byType ? self::counted($types, 'rodzajów usług') : array_keys($types))]);
     }
 
     /**
@@ -249,17 +338,17 @@ class ReportBrief
 
         $notable = array_values(array_filter($facts['deep_findings'], fn (array $f): bool => $f['notable']));
         $lines = [$heading];
+        $results = [];
 
-        foreach (array_slice($notable, 0, self::MAX_LIST) as $finding) {
-            $lines[] = sprintf(
-                '[istotne] %s %s: %s',
-                $finding['ip'],
-                $finding['name'],
-                self::clip(str_replace("\n", ' / ', $finding['output']), self::MAX_FINDING),
-            );
+        foreach ($notable as $finding) {
+            $results[$finding['name'].': '.self::clip(str_replace("\n", ' / ', $finding['output']), self::MAX_FINDING)][] = $finding['ip'];
         }
 
-        $lines[] = self::omitted(count($notable), self::MAX_LIST, 'istotnych ustaleń');
+        foreach (array_slice($results, 0, self::MAX_LIST, true) as $result => $ips) {
+            $lines[] = '[istotne] '.self::places($ips).' '.$result;
+        }
+
+        $lines[] = self::omitted(count($results), self::MAX_LIST, 'rodzajów istotnych ustaleń');
 
         $clean = count($facts['deep_findings']) - count($notable);
 
@@ -285,7 +374,13 @@ class ReportBrief
         ];
 
         foreach ($facts['exposure'] as $module) {
-            if (! $module['present']) {
+            if ($module['excluded'] ?? false) {
+                $lines[] = $module['label'].': POMINIĘTE CELOWO - obszar nie został oceniony.';
+
+                continue;
+            }
+
+            if (! $module['present'] && ! ($module['not_applicable'] ?? false)) {
                 $lines[] = $module['label'].': brak danych w raporcie - sonda nie przekazała wyniku.';
 
                 continue;
@@ -296,7 +391,7 @@ class ReportBrief
                     .($module['errors'] !== [] ? ' ('.count($module['errors']).' błędów narzędzia).' : '.');
 
                 foreach (array_slice($module['errors'], 0, 3) as $error) {
-                    $lines[] = '  - błąd: '.self::clip(ResultText::describe($error), self::MAX_FINDING);
+                    $lines[] = '  - błąd: '.Conclusion::toolError($error);
                 }
 
                 continue;
@@ -311,7 +406,7 @@ class ReportBrief
             $partial = ($module['partial'] ?? false)
                 ? ' TEST NIE OBJĄŁ CAŁEJ SIECI'.(($module['missed_hosts'] ?? []) !== [] ? ' (nie powiódł się na '.count($module['missed_hosts']).' urządzeniach)' : '')
                     .' - wynik dotyczy tylko sprawdzonej części.'
-                : '';
+                : (($module['reduced'] ?? false) ? ' CZĘŚĆ TESTU POMINIĘTO CELOWO - wynik dotyczy tylko sprawdzonego zakresu.' : '');
 
             // Grouped non-security extractor hits; counted context, not findings.
             $observations = ($module['observations'] ?? 0) > 0
@@ -348,17 +443,21 @@ class ReportBrief
         }
 
         $lines = [$heading];
+        $kinds = [];
 
         foreach ($facts['ics_endpoints'] as $endpoint) {
-            $lines[] = sprintf(
-                '%s %s/%s %s, stan: %s, ocena sondy: %s',
-                $endpoint['ip'],
+            $kinds[sprintf(
+                '%s/%s %s, stan: %s, ocena sondy: %s',
                 $endpoint['port'] ?? '?',
                 $endpoint['transport'] ?? '?',
                 $endpoint['protocol'] ?? 'nieznany protokół',
                 $endpoint['state'] ?? 'nieznany',
                 $endpoint['severity'] ?? 'brak oceny',
-            );
+            )][] = $endpoint['ip'];
+        }
+
+        foreach ($kinds as $kind => $ips) {
+            $lines[] = self::places($ips).' '.$kind;
         }
 
         return implode("\n", $lines);
@@ -382,7 +481,7 @@ class ReportBrief
             $lines[] = $diagnostic['label'].':';
 
             if ($diagnostic['error'] !== null) {
-                $lines[] = '  - TEST NIE WYKONAŁ SIĘ: '.$diagnostic['error'];
+                $lines[] = '  - TEST NIE WYKONAŁ SIĘ: '.Conclusion::toolError($diagnostic['error']);
             }
 
             foreach ($diagnostic['fields'] as $field) {
@@ -421,6 +520,12 @@ class ReportBrief
         $state = $facts['coverage'][$group] ?? null;
 
         if (! ($state['problem'] ?? false)) {
+            if ($state['excluded'] ?? false) {
+                return $state['ran']
+                    ? ' (część testu pominięto celowo - wyniki dotyczą tylko sprawdzonego zakresu)'
+                    : ' (TEST POMINIĘTY CELOWO - brak wyników nie oznacza braku problemów)';
+            }
+
             return '';
         }
 
@@ -446,6 +551,16 @@ class ReportBrief
     {
         return implode(', ', array_slice($items, 0, $limit))
             .(count($items) > $limit ? ' i '.(count($items) - $limit).' innych' : '');
+    }
+
+    /**
+     * One address as it is, several as a count with examples.
+     *
+     * @param  list<string>  $ips
+     */
+    private static function places(array $ips): string
+    {
+        return count($ips) === 1 ? $ips[0] : count($ips).' urządzeń ('.self::listed($ips, self::MAX_PLACES).')';
     }
 
     private static function clip(string $text, int $limit): string

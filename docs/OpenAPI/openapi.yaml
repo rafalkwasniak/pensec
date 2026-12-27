@@ -46,7 +46,8 @@ paths:
         and is stored, and every later submission carrying the same `report_id`
         returns `200` with the already stored report instead of creating a
         duplicate. A device whose connection dropped mid-upload can therefore
-        retry safely.
+        retry safely. A `report_id` already used by a different device is refused
+        with `409`.
 
         The request body is stored verbatim - the exact bytes the device sent,
         envelope included. The API does not parse the `report` object, does not
@@ -76,6 +77,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "403":
           $ref: '#/components/responses/DeviceDisabled'
+        "409":
+          $ref: '#/components/responses/ReportIdConflict'
         "413":
           $ref: '#/components/responses/PayloadTooLarge'
         "415":
@@ -147,6 +150,7 @@ components:
         - device_token_missing
         - device_token_invalid
         - device_disabled
+        - report_id_conflict
         - payload_too_large
         - unsupported_encoding
         - rate_limit_exceeded
@@ -390,6 +394,20 @@ components:
             success: false
             code: device_disabled
             message: This device is disabled.
+
+    ReportIdConflict:
+      description: >
+        The `report_id` is already used by a report of a different device.
+        Nothing was stored, and nothing about the other report is disclosed.
+        Retrying the same `report_id` will not help.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            code: report_id_conflict
+            message: This report id is already in use.
 
     PayloadTooLarge:
       description: >

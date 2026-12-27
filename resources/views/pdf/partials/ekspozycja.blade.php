@@ -23,7 +23,10 @@
             <tr>
                 <td>{{ $module['label'] }}</td>
                 <td>
-                    @if (! $module['present'])
+                    @if ($module['excluded'] ?? false)
+                        <span class="tag tag-calm">pominięte celowo</span>
+                        <div style="margin-top:4px; color:#55647f;">Tego testu nie wykonano celowo, więc obszar nie został oceniony.</div>
+                    @elseif (! $module['present'] && ! ($module['not_applicable'] ?? false))
                         <span class="tag tag-warn">brak danych</span>
                         <div style="margin-top:4px; color:#55647f;">Sonda nie przekazała wyniku tego testu.</div>
                     @elseif ($module['failed'])
@@ -38,7 +41,7 @@
                             @endif
                         </div>
                         @foreach (array_slice($module['errors'], 0, 3) as $error)
-                            <div class="mono" style="margin-top:3px;">{{ Illuminate\Support\Str::limit(ResultText::describe($error), 240) }}</div>
+                            <div class="mono" style="margin-top:3px;">{{ Illuminate\Support\Str::limit(App\Support\Conclusion::toolError($error), 240) }}</div>
                         @endforeach
                     @elseif ($module['not_applicable'] ?? false)
                         <span class="tag tag-calm">nie dotyczy</span>
@@ -48,7 +51,7 @@
                     @elseif ($module['findings'] === [])
                         {{-- A check that ran and found nothing is a verdict, so it
                              reads as one. Never used for the states above. --}}
-                        @if ($module['partial'] ?? false)
+                        @if (($module['partial'] ?? false) || ($module['reduced'] ?? false))
                             <span class="tag tag-calm">nie stwierdzono podatności w sprawdzonym zakresie</span>
                         @else
                             <span class="tag tag-calm">stan prawidłowy, nie stwierdzono podatności</span>
@@ -70,6 +73,10 @@
                             Test nie objął całej sieci{{ ($module['missed_hosts'] ?? []) !== [] ? ' - nie powiódł się na '.count($module['missed_hosts']).' '.(count($module['missed_hosts']) === 1 ? 'urządzeniu' : 'urządzeniach') : '' }},
                             więc wynik dotyczy tylko sprawdzonej części.
                         </div>
+                    @endif
+
+                    @if ($module['reduced'] ?? false)
+                        <div style="margin-top:4px; color:#55647f;">Część tego testu pominięto celowo.</div>
                     @endif
 
                     @if (($module['observations'] ?? 0) > 0)

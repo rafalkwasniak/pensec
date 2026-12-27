@@ -17,11 +17,13 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        RateLimiter::for('reports', function (Request $request): Limit {
-            $device = $request->attributes->get(AuthenticateDevice::DEVICE_ATTRIBUTE);
+        foreach (['reports' => 'rate_limit_per_minute', 'report-progress' => 'progress_rate_limit_per_minute'] as $name => $limit) {
+            RateLimiter::for($name, function (Request $request) use ($limit): Limit {
+                $device = $request->attributes->get(AuthenticateDevice::DEVICE_ATTRIBUTE);
 
-            return Limit::perMinute(config('pensec.reports.rate_limit_per_minute'))
-                ->by($device?->getKey() ?? $request->ip());
-        });
+                return Limit::perMinute(config("pensec.reports.{$limit}"))
+                    ->by($device?->getKey() ?? $request->ip());
+            });
+        }
     }
 }

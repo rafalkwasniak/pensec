@@ -43,11 +43,10 @@ return [
         // OpenAI-compatible, so the chat completion path is appended to this.
         'base_url' => 'https://api.deepseek.com',
 
-        // Name a model the account actually lists. The old `deepseek-chat` and
-        // `deepseek-reasoner` aliases still answer, but both now resolve to
-        // `deepseek-v4-flash` - so asking for the reasoner silently gets you the
-        // cheapest tier instead. `GET /models` is the only honest source here.
-        'model' => 'deepseek-v4-flash',
+        // The provider's current name for its cheapest tier. Retired names such
+        // as `deepseek-v4-flash` still answer, but with whatever replaced them.
+        // Changing the model means changing the prices in config/ai.php too.
+        'model' => 'deepseek-flash',
 
         // The v4 models reason before answering. Left at the default the flash
         // model thinks at full tilt - far slower, and thousands of billed

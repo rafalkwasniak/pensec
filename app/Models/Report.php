@@ -53,6 +53,9 @@ class Report extends Model
             'scanned_at' => 'datetime',
             'parsed_at' => 'datetime',
             'summary' => 'array',
+            'conflict_count' => 'integer',
+            'conflict_at' => 'datetime',
+            'conflict_bytes' => 'integer',
             'payload_bytes' => 'integer',
             'payload_format' => PayloadFormat::class,
         ];

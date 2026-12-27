@@ -79,6 +79,36 @@ class ParseReportTest extends TestCase
         $this->assertSame(0, $report->findings()->count());
     }
 
+    /** MariaDB refuses a value wider than its column; one long path must not cost the report. */
+    public function test_values_wider_than_their_columns_are_cut_not_fatal(): void
+    {
+        $report = Report::factory()->withDocument([
+            'hosts' => ['192.0.2.20'],
+            'device_security_posture' => ['192.0.2.20' => ['findings' => [
+                ['severity' => 'high', 'title' => str_repeat('ż', 400), 'remediation' => str_repeat('ż', 70000)],
+            ]]],
+        ])->create();
+
+        (new ParseReport($report->id))->handle();
+
+        $finding = $report->findings()->sole();
+        $this->assertSame(ReportStatus::Parsed, $report->refresh()->status);
+        $this->assertSame(255, mb_strlen($finding->title));
+        $this->assertLessThanOrEqual(65535, strlen($finding->note));
+        $this->assertTrue(mb_check_encoding($finding->note, 'UTF-8'));
+    }
+
+    public function test_metadata_faults_are_recorded_and_never_stop_the_parse(): void
+    {
+        $report = Report::factory()->withDocument(['schema_version' => '9.9', 'hosts' => ['192.0.2.20']])->create();
+
+        (new ParseReport($report->id))->handle();
+
+        $this->assertSame(ReportStatus::Parsed, $report->refresh()->status);
+        $this->assertSame('faulty', $report->summary['metadata']['state']);
+        $this->assertSame(['schema_version_unknown'], $report->summary['metadata']['problems']);
+    }
+
     public function test_an_already_parsed_report_is_left_alone(): void
     {
         $report = $this->reportWithTelnet();

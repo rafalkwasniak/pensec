@@ -12,6 +12,8 @@ enum ApiErrorCode: string
     case DeviceTokenMissing = 'device_token_missing';
     case DeviceTokenInvalid = 'device_token_invalid';
     case DeviceDisabled = 'device_disabled';
+    case ReportNotFound = 'report_not_found';
+    case ReportIdConflict = 'report_id_conflict';
     case PayloadTooLarge = 'payload_too_large';
     case UnsupportedEncoding = 'unsupported_encoding';
     case RateLimitExceeded = 'rate_limit_exceeded';

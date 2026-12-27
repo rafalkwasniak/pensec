@@ -52,7 +52,9 @@
 @if ($facts['deep_findings'] === [] && (($group['problem'] ?? false) && ! $group['ran']))
     {{-- Not run: the note above says so, and "no findings" would contradict it. --}}
 @elseif ($facts['deep_findings'] === [])
-    <div class="empty">Pogłębione testy nie zwróciły żadnych ustaleń.</div>
+    @if (! ($group['excluded'] ?? false) || $group['ran'])
+        <div class="empty">Pogłębione testy nie zwróciły żadnych ustaleń{{ ($group['excluded'] ?? false) ? ' w sprawdzonym zakresie' : '' }}.</div>
+    @endif
 @else
     @if ($notable === [])
         <div class="empty">
@@ -118,7 +120,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach ($deepExtra as $finding)
+            @foreach (array_slice($deepExtra, 0, 60) as $finding)
                 <tr>
                     <td><span class="tag {{ $finding['level'] === App\Support\Severity::INFO ? 'tag-calm' : 'tag-warn' }}">{{ App\Support\Severity::label($finding['level']) }}</span></td>
                     <td class="mono">{{ $finding['ip'] ?? 'cała sieć' }}</td>
@@ -132,4 +134,7 @@
             @endforeach
         </tbody>
     </table>
+    @if (count($deepExtra) > 60)
+        <div class="empty">Pokazano 60 z {{ count($deepExtra) }}. Wszystkie rodzaje problemów są w sekcji „Ustalenia według wagi”.</div>
+    @endif
 @endif

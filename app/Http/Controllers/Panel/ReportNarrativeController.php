@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\GenerateReportNarrative;
 use App\Models\Report;
 use App\Models\ReportNarrative;
+use App\Services\AiBudget;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -26,37 +27,57 @@ class ReportNarrativeController extends Controller
     /** Queues generation, or does nothing if the text is already on file. */
     public function store(Report $report, NarrativeVariant $variant): RedirectResponse
     {
-        $narrative = ReportNarrative::firstOrCreate(
-            ['report_id' => $report->id, 'variant' => $variant],
-            ['status' => NarrativeStatus::Pending],
-        );
+        $narrative = ReportNarrative::where('report_id', $report->id)->where('variant', $variant)->first();
 
-        if ($narrative->isReady()) {
+        if ($narrative?->isReady() && ! $narrative->isPartial()) {
             return back()->with('status', 'Ten raport jest już gotowy do pobrania.');
         }
 
-        if ($narrative->status->inProgress() && ! $narrative->wasRecentlyCreated) {
+        if ($narrative?->isBeingWritten()) {
             return back()->with('status', 'Ten raport już się generuje.');
         }
 
-        $narrative->fill(['status' => NarrativeStatus::Pending, 'failure_reason' => null])->save();
-
-        GenerateReportNarrative::dispatch($report->id, $variant);
+        // Not stopped here when the budget would refuse: the job sends nothing
+        // then, but prepares the document without the model's text.
+        // Keeps the finished parts of a guide: only what is missing is paid for.
+        $this->queue($report, $variant, $narrative?->plan === null);
 
         return back()->with('status', 'Raport trafił do kolejki. Damy znać, gdy będzie gotowy.');
     }
 
-    /** Throws away what is on file and queues a fresh pass. */
-    public function regenerate(Report $report, NarrativeVariant $variant): RedirectResponse
+    /**
+     * Throws away what is on file and queues a fresh pass - but not while one is
+     * already being paid for, nor when the budget would refuse the new one.
+     */
+    public function regenerate(Report $report, NarrativeVariant $variant, AiBudget $budget): RedirectResponse
     {
-        ReportNarrative::updateOrCreate(
-            ['report_id' => $report->id, 'variant' => $variant],
-            ['status' => NarrativeStatus::Pending, 'content' => null, 'facts' => null, 'failure_reason' => null, 'generated_at' => null],
-        );
+        if ($report->narratives()->where('variant', $variant)->first()?->isBeingWritten()) {
+            return back()->with('status', 'Ten raport już się generuje.');
+        }
 
-        GenerateReportNarrative::dispatch($report->id, $variant);
+        if (($refusal = $budget->refusal($report->id)) !== null) {
+            return back()->with('status', $refusal);
+        }
+
+        $this->queue($report, $variant, true);
 
         return back()->with('status', 'Raport zostanie wygenerowany od nowa.');
+    }
+
+    private function queue(Report $report, NarrativeVariant $variant, bool $fromScratch): void
+    {
+        $narrative = ReportNarrative::updateOrCreate(
+            ['report_id' => $report->id, 'variant' => $variant],
+            ['status' => NarrativeStatus::Pending, 'failure_reason' => null]
+                + ($fromScratch ? ['content' => null, 'facts' => null, 'plan' => null, 'generated_at' => null] : []),
+        );
+        $narrative->touch();
+
+        if ($fromScratch) {
+            $narrative->parts()->delete();
+        }
+
+        GenerateReportNarrative::dispatch($report->id, $variant);
     }
 
     /** What the page polls while a job runs. */
@@ -77,7 +98,7 @@ class ReportNarrativeController extends Controller
     {
         $narrative = $report->narrative($variant);
 
-        abort_unless($narrative->isReady(), 404);
+        abort_unless($narrative->isReady() || $narrative->isFactsOnly(), 404);
 
         $report->loadMissing('device');
         $narrative->setRelation('report', $report);
@@ -95,9 +116,10 @@ class ReportNarrativeController extends Controller
             ->setOption('isFontSubsettingEnabled', true);
 
         return $pdf->download(sprintf(
-            'pensec-raport-%s-%s.pdf',
+            'pensec-raport-%s-%s%s.pdf',
             $variant->slug(),
             substr($report->report_uid, 0, 8),
+            $narrative->isFactsOnly() ? '-bez-ai' : '',
         ));
     }
 }

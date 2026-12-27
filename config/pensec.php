@@ -13,6 +13,15 @@ return [
         // this only ever bites a misbehaving or hostile client.
         'rate_limit_per_minute' => 30,
 
+        // Lets a probe read how far its own report has got (GET by report id).
+        // Off until the owners of the API and of the probe both agree. With
+        // cached config or routes, rebuild the cache after changing it.
+        'progress_enabled' => env('PENSEC_REPORT_PROGRESS', false) === true,
+
+        // Progress reads per minute per device, counted apart from submissions
+        // so that asking too often can never block sending a report.
+        'progress_rate_limit_per_minute' => 30,
+
         // The probe writes scan_time with no zone in it, so one has to be
         // assumed before it can be compared with received_at, which is UTC.
         // Every probe so far runs on Polish local time.

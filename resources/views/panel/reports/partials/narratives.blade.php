@@ -65,6 +65,15 @@
                             {{ $variant->label() }}
                         </a>
 
+                        @if ($narrative->isPartial())
+                            <form method="POST" action="{{ route('panel.reports.narrative.store', [$report, $variant->value]) }}">
+                                @csrf
+                                <button type="submit" class="text-sm text-chrome transition hover:text-brand">
+                                    Uzupełnij brakujące
+                                </button>
+                            </form>
+                        @endif
+
                         <form method="POST" action="{{ route('panel.reports.narrative.regenerate', [$report, $variant->value]) }}"
                               onsubmit="return confirm('Wygenerować ten raport od nowa? Obecna treść zostanie zastąpiona.')">
                             @csrf
@@ -75,6 +84,13 @@
                     @elseif ($status->inProgress() && $narrative->exists)
                         <span class="text-sm text-muted">Generowanie w toku, strona odświeży się sama&hellip;</span>
                     @else
+                        @if ($narrative->isFactsOnly())
+                            <a href="{{ route('panel.reports.narrative.pdf', [$report, $variant->value]) }}"
+                               class="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-ink transition hover:bg-brand/90">
+                                Pobierz bez opisów AI
+                            </a>
+                        @endif
+
                         <form method="POST" action="{{ route('panel.reports.narrative.store', [$report, $variant->value]) }}">
                             @csrf
                             <button type="submit"

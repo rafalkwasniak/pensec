@@ -67,7 +67,17 @@
                                 <a href="{{ route('panel.reports.show', $report) }}"
                                    class="font-mono text-xs text-brand hover:underline">{{ $report->report_uid }}</a>
                             </td>
-                            <td class="px-5 py-4 text-muted">{{ $report->status->label() }}</td>
+                            <td class="px-5 py-4 text-muted">
+                                {{ $report->status->label() }}
+
+                                @if ($report->conflict_count > 0)
+                                    <span class="mt-1 block text-xs text-warn">inna treść pod tym numerem</span>
+                                @endif
+
+                                @if (($report->summary['metadata']['state'] ?? null) === 'faulty')
+                                    <span class="mt-1 block text-xs text-warn">uwagi do metadanych</span>
+                                @endif
+                            </td>
                             <td class="px-5 py-4 text-muted">{{ number_format($report->payload_bytes / 1024, 1, ',', ' ') }} kB</td>
                         </tr>
                     @endforeach

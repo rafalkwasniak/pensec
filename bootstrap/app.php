@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ApiErrorCode;
+use App\Exceptions\ReportBelongsToAnotherDevice;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\RememberLeadSource;
 use App\Http\Middleware\SetPanelLocale;
@@ -56,6 +57,16 @@ return Application::configure(basePath: dirname(__DIR__))
                 $exception->errors(),
             );
         });
+
+        // An expected refusal, logged where it is raised; not an error of ours.
+        $exceptions->dontReport(ReportBelongsToAnotherDevice::class);
+
+        // Says nothing about the other device's report, not even its status.
+        $exceptions->render(fn (ReportBelongsToAnotherDevice $exception) => ApiResponse::error(
+            ApiErrorCode::ReportIdConflict,
+            __('api.errors.report_id_conflict'),
+            409,
+        ));
 
         // Raised by the framework before any route runs, when Content-Length
         // passes PHP's post_max_size; without this it leaves without the

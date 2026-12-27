@@ -11,6 +11,8 @@ return [
         'token_missing' => 'Authentication token is missing.',
         'token_invalid' => 'Unknown device token.',
         'device_disabled' => 'This device is disabled.',
+        'report_not_found' => 'Report not found.',
+        'report_id_conflict' => 'This report id is already in use.',
         'payload_too_large' => 'The report exceeds the maximum accepted size.',
         'unsupported_encoding' => 'The body must be plain or gzip-compressed JSON.',
         'body_not_gzip' => 'The body could not be decompressed as gzip.',

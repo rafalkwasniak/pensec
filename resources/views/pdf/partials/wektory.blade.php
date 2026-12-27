@@ -8,9 +8,11 @@
         Severity::INFO => ['#55647f', '#eef2f9'],
     ];
 
-    // Ranked most severe first, so what falls past the limit is the least
-    // pressing. The tiles above always count everything.
-    $listed = array_slice($facts['findings'], 0, 60);
+    // One row per problem, however many devices have it. Ranked most severe
+    // first, so what falls past the limit is never the more pressing part. The
+    // tiles above always count every finding.
+    $groups = App\Support\FindingGroups::of($facts['findings']);
+    $listed = array_slice($groups, 0, 120);
 
     $client = ($variant ?? null) === App\Enums\NarrativeVariant::Client;
 
@@ -31,7 +33,7 @@
 
 @if ($facts['findings'] === [])
     <div class="empty">
-        Badanie nie wykazało ustaleń wymagających działania. Poszczególne testy i ich wyniki
+        {{ App\Support\Conclusion::nothingFound($facts) }} Poszczególne testy i ich wyniki
         opisano w dalszych sekcjach.
     </div>
 @else
@@ -59,7 +61,15 @@
             </tr>
         </thead>
         <tbody>
-            @foreach ($listed as $finding)
+            @foreach ($listed as $group)
+                @php
+                    $finding = $facts['findings'][$group[0]];
+                    $members = array_map(fn ($i) => $facts['findings'][$i], $group);
+                    $cves = array_values(array_unique(array_merge(...array_column($members, 'cves'))));
+                    $occurrences = array_sum(array_map(fn ($f) => $f['occurrences'] ?? 1, $members));
+                    // A table cell cannot continue on the next page.
+                    $places = array_slice($members, 0, 8);
+                @endphp
                 @php ([$ink, $background] = $colours[$finding['level']]) @endphp
                 <tr>
                     <td>
@@ -68,16 +78,25 @@
                         </span>
                     </td>
                     <td class="mono">
-                        {{ $finding['ip'] ?? 'cała sieć' }}
-                        @if ($whereFor($finding['where']))
-                            <div style="color:#8a97ab;">{{ $whereFor($finding['where']) }}</div>
+                        @if (count(array_unique(array_column($members, 'where'))) <= 1)
+                            {{ implode(', ', array_map(fn ($f) => $f['ip'] ?? 'cała sieć', $places)) }}
+                            @if ($whereFor($finding['where']))
+                                <div style="color:#8a97ab;">{{ $whereFor($finding['where']) }}</div>
+                            @endif
+                        @else
+                            @foreach ($places as $place)
+                                <div>{{ $place['ip'] ?? 'cała sieć' }} <span style="color:#8a97ab;">{{ $whereFor($place['where']) }}</span></div>
+                            @endforeach
+                        @endif
+                        @if (count($members) > count($places))
+                            <div style="color:#8a97ab;">i {{ count($members) - count($places) }} innych miejsc, pełna lista w panelu</div>
                         @endif
                     </td>
                     <td>
-                        {{ $finding['title'] }}
-                        @if ($finding['cves'])
+                        {{ $finding['title'] }}{{ $occurrences > 1 ? ' (wystąpienia: '.$occurrences.')' : '' }}
+                        @if ($cves)
                             <div class="mono" style="color:#8a97ab;">
-                                {{ implode(', ', array_slice($finding['cves'], 0, 8)) }}{{ count($finding['cves']) > 8 ? ' i '.(count($finding['cves']) - 8).' innych' : '' }}
+                                {{ implode(', ', array_slice($cves, 0, 8)) }}{{ count($cves) > 8 ? ' i '.(count($cves) - 8).' innych' : '' }}
                             </div>
                         @endif
                         @if ($finding['note'])
@@ -89,10 +108,10 @@
         </tbody>
     </table>
 
-    @if (count($facts['findings']) > count($listed))
+    @if (count($groups) > count($listed))
         <div class="empty">
-            Pokazano {{ count($listed) }} najpoważniejszych z {{ count($facts['findings']) }} ustaleń. Pozostałe mają
-            niższą wagę i znajdują się w pełnym raporcie źródłowym.
+            Pokazano {{ count($listed) }} najpoważniejszych z {{ count($groups) }} rodzajów ustaleń. Pozostałe nie mają
+            wyższej wagi i znajdują się w pełnym raporcie źródłowym.
         </div>
     @endif
 @endif
@@ -120,3 +139,6 @@
         @endforeach
     </div>
 @endif
+
+@include('pdf.partials._zakres', ['facts' => $facts])
+@include('pdf.partials._uwagi_sondy', ['facts' => $facts])

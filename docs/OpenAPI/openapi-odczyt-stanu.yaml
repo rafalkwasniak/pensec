@@ -1,0 +1,290 @@
+openapi: 3.0.3
+
+info:
+  title: Pensec API - report progress (switched off by default)
+  version: 0.1.0
+  description: >
+    A proposed addition to the Pensec API, available only when the server sets
+    `PENSEC_REPORT_PROGRESS=true`. While it is off the path does not exist.
+    `openapi.yaml` remains the contract in force and does not change.
+
+    Follows the N5 proposal of the probe's handoff package. The response is a
+    plain object without the `success`/`message` envelope; errors use the same
+    envelope as the rest of the API.
+  contact:
+    name: Rafał Kwaśniak
+    email: rafal@kwasniak.org
+
+servers:
+  - url: https://pensec.top
+    description: Production
+
+tags:
+  - name: Reports
+    description: Reading the progress of a submitted report.
+
+security:
+  - DeviceToken: []
+
+paths:
+  /api/v1/reports/{report_id}:
+    get:
+      operationId: getReportProgress
+      tags:
+        - Reports
+      summary: Read how far a report has got
+      description: >
+        Four independent states of one report sent by the calling device. States
+        and reason codes only: findings and documents stay in the panel. Reading
+        never starts any work. Limited to 30 reads per minute per device,
+        separately from submissions.
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      responses:
+        "200":
+          $ref: '#/components/responses/ReportProgress'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/DeviceDisabled'
+        "404":
+          $ref: '#/components/responses/ReportNotFound'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+        "500":
+          $ref: '#/components/responses/ServerError'
+
+components:
+
+  securitySchemes:
+    DeviceToken:
+      type: http
+      scheme: bearer
+      description: The same device token as for submitting a report.
+
+  parameters:
+    ReportId:
+      name: report_id
+      in: path
+      required: true
+      description: The identifier the device sent with the submission.
+      schema:
+        type: string
+      example: 0f1d4e9c-6a2b-4f7e-9d31-5c8ba0f2e7a4
+
+  schemas:
+    Reason:
+      type: string
+      nullable: true
+      pattern: '^[a-z][a-z0-9_]{0,95}$'
+      description: >
+        Stable code explaining the state, or `null`. New codes may be added.
+        `parse_failed`, `parse_interrupted`: the document could not be read.
+        `not_started`: nothing follows because reading failed. `not_requested`:
+        documents are ordered by a person in the panel, and some or all were not.
+        `analysis_failed`, `analysis_incomplete`: AI gave nothing, or not
+        everything. `document_failed`: a document could not be prepared.
+
+    Delivery:
+      type: object
+      additionalProperties: false
+      required: [state, changed_at, reason]
+      properties:
+        state:
+          type: string
+          enum: [received]
+        changed_at:
+          type: string
+          format: date-time
+        reason:
+          $ref: '#/components/schemas/Reason'
+
+    Processing:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: Reading of the stored document; `null` until it starts.
+      required: [state, changed_at, reason]
+      properties:
+        state:
+          type: string
+          enum: [parsing, parsed, failed]
+        changed_at:
+          type: string
+          format: date-time
+        reason:
+          $ref: '#/components/schemas/Reason'
+
+    Analysis:
+      type: object
+      additionalProperties: false
+      description: >
+        Texts written by AI. `done` only when nothing is missing; `partial` when
+        some of it is.
+      required: [state, changed_at, reason, chunks_done, chunks_total]
+      properties:
+        state:
+          type: string
+          enum: [pending, running, done, partial, failed]
+        changed_at:
+          type: string
+          format: date-time
+        reason:
+          $ref: '#/components/schemas/Reason'
+        chunks_done:
+          type: integer
+          minimum: 0
+        chunks_total:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: "`null` until the whole work is planned."
+
+    Documents:
+      type: object
+      additionalProperties: false
+      description: >
+        `generated` when all three documents can be downloaded in the panel, also
+        when some were made without AI text - `analysis` tells that apart. It is
+        not a statement that the client has been given access to them.
+      required: [state, changed_at, reason, document_ids]
+      properties:
+        state:
+          type: string
+          enum: [pending, generated, failed]
+        changed_at:
+          type: string
+          format: date-time
+        reason:
+          $ref: '#/components/schemas/Reason'
+        document_ids:
+          type: array
+          uniqueItems: true
+          description: >
+            Documents available now. An id changes when the document is made
+            again. It is not an address and cannot be used to download anything.
+          items:
+            type: string
+            minLength: 1
+
+    ReportProgress:
+      type: object
+      additionalProperties: false
+      required:
+        - report_id
+        - payload_sha256
+        - schema_version
+        - report_partial
+        - delivery
+        - processing
+        - analysis
+        - documents
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        payload_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of the stored document, as in the reply to the submission.
+        schema_version:
+          type: string
+          nullable: true
+          description: >
+            Version named by the report. `null` until the report is read, when
+            it names none, or when it was read before versions were recorded.
+        report_partial:
+          type: boolean
+          nullable: true
+          description: >
+            Whether the report calls its own scan incomplete. `null` until the
+            report is read, or when it does not say. Unrelated to `analysis`.
+        delivery:
+          $ref: '#/components/schemas/Delivery'
+        processing:
+          $ref: '#/components/schemas/Processing'
+        analysis:
+          $ref: '#/components/schemas/Analysis'
+        documents:
+          $ref: '#/components/schemas/Documents'
+
+    ErrorEnvelope:
+      type: object
+      required: [success, code, message]
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+        code:
+          type: string
+          enum:
+            - device_token_missing
+            - device_token_invalid
+            - device_disabled
+            - report_not_found
+            - rate_limit_exceeded
+            - server_error
+        message:
+          type: string
+
+  responses:
+    ReportProgress:
+      description: Current progress of the report.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ReportProgress'
+          example:
+            report_id: 0f1d4e9c-6a2b-4f7e-9d31-5c8ba0f2e7a4
+            payload_sha256: 9f2c4b7e1a05d38c6e4f0b9a7d2c5e8f1b3a6c9d0e2f4a7b8c1d3e5f7a9b0c2d
+            schema_version: "3.0"
+            report_partial: true
+            delivery: { state: received, changed_at: "2026-12-22T11:00:00Z", reason: null }
+            processing: { state: parsed, changed_at: "2026-12-22T11:00:05Z", reason: null }
+            analysis: { state: partial, changed_at: "2026-12-22T11:06:00Z", reason: analysis_incomplete, chunks_done: 4, chunks_total: 5 }
+            documents:
+              state: generated
+              changed_at: "2026-12-22T11:06:00Z"
+              reason: null
+              document_ids: [client-20261222T110200Z, expert-20261222T110130Z, remediation-20261222T110600Z]
+
+    Unauthorized:
+      description: The token is missing or unknown.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+
+    DeviceDisabled:
+      description: The device has been disabled by an administrator.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+
+    ReportNotFound:
+      description: >
+        This device has no such report. The answer is the same for an unknown
+        id, a malformed id and a report of another device.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            code: report_not_found
+            message: Report not found.
+
+    TooManyRequests:
+      description: Too many reads. Wait for the period in the `Retry-After` header.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+
+    ServerError:
+      description: A failure on our side; ask again later.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'

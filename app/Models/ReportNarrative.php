@@ -4,9 +4,12 @@ namespace App\Models;
 
 use App\Enums\NarrativeStatus;
 use App\Enums\NarrativeVariant;
+use App\Services\RemediationPrompt;
+use App\Services\RepairPlan;
 use App\Services\ReportFacts;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * The prose half of a PDF, together with the facts it was written from.
@@ -25,6 +28,7 @@ class ReportNarrative extends Model
         'status',
         'content',
         'facts',
+        'plan',
         'model',
         'input_tokens',
         'output_tokens',
@@ -38,6 +42,7 @@ class ReportNarrative extends Model
             'variant' => NarrativeVariant::class,
             'status' => NarrativeStatus::class,
             'facts' => 'array',
+            'plan' => 'array',
             'input_tokens' => 'integer',
             'output_tokens' => 'integer',
             'generated_at' => 'datetime',
@@ -49,9 +54,40 @@ class ReportNarrative extends Model
         return $this->belongsTo(Report::class);
     }
 
+    /** Requests a repair guide is made of; empty for the other documents. */
+    public function parts(): HasMany
+    {
+        return $this->hasMany(ReportNarrativePart::class)->orderBy('sequence');
+    }
+
+    /** A guide that can be downloaded but lacks steps it was meant to have. */
+    public function isPartial(): bool
+    {
+        return $this->isReady() && $this->plan !== null
+            && RepairPlan::missing($this->plan, RemediationPrompt::split($this->content)) !== [];
+    }
+
+    /**
+     * True when the model gave nothing but the figures are on file, so the
+     * document can still be made from what the probe found.
+     */
+    public function isFactsOnly(): bool
+    {
+        return $this->status === NarrativeStatus::Failed && blank($this->content) && $this->facts !== null;
+    }
+
     public function isReady(): bool
     {
         return $this->status === NarrativeStatus::Ready && filled($this->content);
+    }
+
+    /**
+     * True while a job can still be expected to finish this. No job lives for
+     * fifteen minutes, so an older row was abandoned and may be queued again.
+     */
+    public function isBeingWritten(): bool
+    {
+        return $this->status->inProgress() && $this->updated_at?->gt(now()->subMinutes(15));
     }
 
     /**

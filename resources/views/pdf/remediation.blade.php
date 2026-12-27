@@ -12,8 +12,11 @@
     use Illuminate\Support\Str;
 
     $steps = RemediationPrompt::split($narrative->content ?? '');
+    $plan = $narrative->plan;
+    $withoutAi = blank($narrative->content);
     $findings = RemediationPrompt::actionable($facts);
-    $skipped = count(array_filter($facts['findings'], fn ($f) => Severity::actionable($f['level']))) - count($findings);
+    $total = count(array_filter($facts['findings'], fn ($f) => Severity::actionable($f['level'])));
+    $skipped = $total - count($findings);
 
     $hosts = [];
     foreach ($facts['hosts'] as $host) {
@@ -163,8 +166,9 @@
         'Sonda' => $report->device->name,
         'Identyfikator badania' => $report->report_uid,
         'Data wykonania badania' => $facts['scan']['performed_at'] ?? '-',
-        'Usterek do naprawy' => count($findings),
-    ] as $label => $value)
+        'Zakres badania' => App\Support\Conclusion::limited($facts) ? 'częściowy' : 'pełny',
+        'Usterek do naprawy' => $plan === null ? count($findings) : $total,
+    ] + ($plan === null ? [] : ['Rodzajów usterek' => count($plan['kinds'])]) as $label => $value)
         <tr>
             <td style="padding:3px 0; color:#667a96; width:34%;">{{ $label }}</td>
             <td style="padding:3px 0; color:#0b1426;" class="{{ $label === 'Identyfikator badania' ? 'mono' : '' }}">{{ $value }}</td>
@@ -172,21 +176,31 @@
     @endforeach
 </table>
 
+@if ($withoutAi && $findings !== [])
+    <div class="notice">
+        <strong>Dokument bez kroków naprawy.</strong> Zawiera pełną listę usterek i urządzeń wprost z badania.
+        Szczegółowe kroki zwykle przygotowuje AI, a tym razem nie powstały.
+    </div>
+@endif
+
 <div class="notice">
     <strong>Przed wprowadzeniem zmian.</strong> Usterki, adresy i wersje oprogramowania pochodzą
-    wprost z badania. Kroki naprawy zostały przygotowane z pomocą AI na ich podstawie. Nazwy menu
-    i opcji mogą różnić się w zależności od wersji oprogramowania urządzenia. Każdą zmianę
+    wprost z badania. @if (! $withoutAi) Kroki naprawy zostały przygotowane z pomocą AI na ich podstawie. Nazwy menu
+    i opcji mogą różnić się w zależności od wersji oprogramowania urządzenia. @endif Każdą zmianę
     zweryfikuj w panelu lub dokumentacji producenta, wykonaj kopię konfiguracji przed jej zmianą
     i wprowadzaj zmiany w oknie serwisowym. Usterki są ułożone od najpilniejszej.
 </div>
 
 @if ($findings === [])
     <div class="empty">
-        Badanie nie wykazało usterek wymagających naprawy. Konfigurację należy utrzymać w obecnym
-        stanie.
+        {{ App\Support\Conclusion::nothingFound($facts, 'usterek wymagających naprawy') }}
+        @if (! App\Support\Conclusion::limited($facts)) Konfigurację należy utrzymać w obecnym stanie. @endif
     </div>
 @endif
 
+@if ($plan !== null)
+    @include('pdf.partials._usterki')
+@else
 @foreach ($groups as $groupKey => $groupFindings)
     @php
         $isNet = $groupKey === '__net__';
@@ -257,6 +271,9 @@
         są wymienione w raporcie eksperckim.
     </p>
 @endif
+@endif
+
+@include('pdf.partials._uwagi_sondy', ['facts' => $facts])
 
 @if ($findings !== [])
     <p style="font-size:10px; color:#55647f; margin-top:10px;">

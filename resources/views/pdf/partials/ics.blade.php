@@ -4,6 +4,8 @@
 
 @if ($facts['ics_endpoints'] === [] && (($group['problem'] ?? false) && ! $group['ran']))
     {{-- Not run: the note above says so, and "nothing detected" would contradict it. --}}
+@elseif ($facts['ics_endpoints'] === [] && ($group['excluded'] ?? false) && ! $group['ran'])
+    {{-- Left out on purpose; the note above says so. --}}
 @elseif ($facts['ics_endpoints'] === [])
     <div class="empty">Nie wykryto punktów końcowych protokołów przemysłowych.</div>
 @else
@@ -18,7 +20,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach ($facts['ics_endpoints'] as $endpoint)
+            @foreach (array_slice($facts['ics_endpoints'], 0, 150) as $endpoint)
                 <tr>
                     <td class="mono">{{ $endpoint['ip'] }}</td>
                     <td class="mono">{{ $endpoint['port'] ?? '—' }}/{{ $endpoint['transport'] ?? '—' }}</td>
@@ -33,6 +35,10 @@
             @endforeach
         </tbody>
     </table>
+
+    @if (count($facts['ics_endpoints']) > 150)
+        <div class="empty">Pokazano 150 z {{ count($facts['ics_endpoints']) }} punktów końcowych. Pozostałe są w raporcie źródłowym.</div>
+    @endif
 
     @php($hasOpenFiltered = collect($facts['ics_endpoints'])->contains(fn ($e) => ($e['state'] ?? '') === 'open|filtered'))
     <p style="font-size:9px; color:#667a96;">

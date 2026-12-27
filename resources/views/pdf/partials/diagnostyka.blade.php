@@ -17,7 +17,7 @@
 
             @if ($diagnostic['error'])
                 <div style="background:#fdf6ea; border-left:3px solid #b45309; padding:7px 10px; color:#8a4b06; margin-bottom:6px;">
-                    Test nie wykonał się: {{ $diagnostic['error'] }}
+                    Test nie wykonał się: {{ App\Support\Conclusion::toolError($diagnostic['error']) }}.
                 </div>
             @endif
 

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\PayloadFormat;
 use App\Enums\ReportStatus;
+use App\Exceptions\ReportBelongsToAnotherDevice;
 use App\Jobs\ParseReport;
 use App\Models\Device;
 use App\Models\Report;
@@ -11,6 +12,7 @@ use App\Support\ScanTime;
 use App\Support\UploadedReport;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -19,20 +21,23 @@ class ReportIntake
 {
     /**
      * Stores one scan run. Idempotent on the report id: the first submission
-     * wins, later ones return what is already stored - whatever they carry.
+     * wins, later ones from the same device return what is already stored -
+     * whatever they carry. An id taken by another device is refused.
      *
      * The document is written as gzip to a scratch name first and renamed into
      * place only once its row exists, so a file under a report's name always
      * belongs to that report.
      *
      * @return array{report: Report, stored: bool}
+     *
+     * @throws ReportBelongsToAnotherDevice
      */
     public function store(Device $device, string $reportUid, UploadedReport $upload, ?string $sourceIp): array
     {
         $existing = Report::where('report_uid', $reportUid)->first();
 
         if ($existing !== null) {
-            return ['report' => $existing, 'stored' => false];
+            return $this->repeated($existing, $device, $upload);
         }
 
         $disk = Storage::disk('local');
@@ -83,7 +88,7 @@ class ReportIntake
                 throw $exception;
             }
 
-            return ['report' => $winner, 'stored' => false];
+            return $this->repeated($winner, $device, $upload);
         } finally {
             // Gone already when the report was stored; left behind otherwise.
             $disk->delete($scratch);
@@ -96,5 +101,37 @@ class ReportIntake
         ParseReport::dispatch($report->id);
 
         return ['report' => $report, 'stored' => true];
+    }
+
+    /**
+     * An id that is already taken. The same device gets its stored report back;
+     * content that differs from it is noted for the administrator.
+     *
+     * @return array{report: Report, stored: false}
+     */
+    private function repeated(Report $report, Device $device, UploadedReport $upload): array
+    {
+        if ($report->device_id !== $device->id) {
+            Log::warning('Report id already used by another device', [
+                'report_id' => $report->id,
+                'sent_by_device_id' => $device->id,
+            ]);
+
+            throw new ReportBelongsToAnotherDevice;
+        }
+
+        if ($report->payload_sha256 !== $upload->sha256) {
+            // The note is ours alone: failing to write it must not turn a
+            // delivered run into an error the probe would retry.
+            // Past the model, so updated_at keeps saying when processing moved.
+            rescue(fn () => Report::whereKey($report->id)->toBase()->update([
+                'conflict_count' => DB::raw('conflict_count + 1'),
+                'conflict_at' => now(),
+                'conflict_bytes' => $upload->bytes(),
+                'conflict_sha256' => $upload->sha256,
+            ]));
+        }
+
+        return ['report' => $report, 'stored' => false];
     }
 }

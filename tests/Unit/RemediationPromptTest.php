@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Models\Device;
 use App\Models\Report;
 use App\Services\RemediationPrompt;
+use App\Services\RepairPlan;
 use App\Services\ReportFacts;
 use App\Support\Severity;
 use PHPUnit\Framework\TestCase;
@@ -54,11 +55,12 @@ class RemediationPromptTest extends TestCase
         }
     }
 
-    public function test_a_clean_network_gets_a_brief_with_nothing_to_fix(): void
+    public function test_a_clean_network_leaves_nothing_to_ask_the_model_about(): void
     {
-        $brief = RemediationPrompt::user(ReportFacts::from([]), $this->report());
+        $facts = ReportFacts::from([]);
+        $plan = RepairPlan::of($facts);
 
-        $this->assertStringContainsString('nie wykazało usterek', $brief);
-        $this->assertStringNotContainsString('USTERKA', $brief);
+        $this->assertSame(['kinds' => [], 'asked' => 0], $plan);
+        $this->assertSame([], RepairPlan::requests($facts, $plan, RepairPlan::missing($plan, [])));
     }
 }

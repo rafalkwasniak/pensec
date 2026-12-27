@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\NarrativeVariant;
 use App\Models\Report;
+use App\Support\Conclusion;
 
 /**
  * Builds the brief handed to the model, and splits its answer back apart.
@@ -59,7 +60,8 @@ class NarrativePrompt
            Tego sformułowania używaj WYŁĄCZNIE gdy test się wykonał i niczego nie wykrył.
         5. Nie wymyślaj zaleceń do problemów, których badanie nie wykazało.
         6. Zakaz uogólnień: każde ustalenie przypisz do konkretnego adresu IP, jeśli zestawienie go
-           podaje. "Na jednym z urządzeń" jest zabronione, gdy znasz adres.
+           podaje. "Na jednym z urządzeń" jest zabronione, gdy znasz adres. Gdy pozycja obejmuje
+           wiele urządzeń, podaj ich liczbę i najwyżej trzy adresy; pełne listy dokłada system.
         7. Wagi ustaleń (krytyczne, wysokie, średnie) są już wyliczone i podane w zestawieniu.
            Nie podnoś ich ani nie obniżaj i nie wymyślaj własnych.
         8. Nie używaj długich myślników (— ani –) wewnątrz zdań. Pisz płynnym tekstem: w miejscu,
@@ -132,8 +134,9 @@ class NarrativePrompt
             ? 'Sieć wymaga działań naprawczych. Sekcja "rekomendacje" to PLAN NAPRAWY: lista'
                 .' uszeregowana od najpilniejszego, oparta wyłącznie na ustaleniach powyżej.'
                 .' Nie chwal konfiguracji.'
-            : 'Badanie nie wykazało ustaleń wymagających działania ani luk w pokryciu. Sekcja'
+            : Conclusion::nothingFound($facts).' Sekcja'
                 .' "rekomendacje" to PLAN UTRZYMANIA: krótko potwierdź dobry stan konfiguracji'
+                .(Conclusion::limited($facts) ? ' wyłącznie w sprawdzonym zakresie, bez oceny całej sieci,' : '')
                 .' i wskaż, co utrzymać. Nie wymyślaj problemów, żeby zapełnić listę.';
 
         return <<<TEXT

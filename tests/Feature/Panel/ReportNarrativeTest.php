@@ -12,17 +12,19 @@ use App\Services\ReportFacts;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Tests\Concerns\EnablesAi;
 use Tests\TestCase;
 
 class ReportNarrativeTest extends TestCase
 {
-    use RefreshDatabase;
+    use EnablesAi, RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
 
         config(['services.deepseek.key' => 'test-key']);
+        $this->enableAi();
     }
 
     private function signIn(): void
@@ -255,7 +257,7 @@ class ReportNarrativeTest extends TestCase
         $this->assertSame(ReportFacts::forReport($report), $narrative->fresh()->facts);
     }
 
-    public function test_the_job_never_asks_the_model_to_cap_its_own_tokens(): void
+    public function test_the_request_carries_only_a_runaway_ceiling_on_tokens(): void
     {
         $this->fakeDeepSeek($this->answer());
 
@@ -263,9 +265,11 @@ class ReportNarrativeTest extends TestCase
 
         GenerateReportNarrative::dispatchSync($report->id, NarrativeVariant::Expert);
 
-        // Reasoning tokens count against max_tokens on the v4 models, so a cap
-        // silently truncates the report. Sending one is the bug, not the fix.
-        Http::assertSent(fn ($request) => ! array_key_exists('max_tokens', $request->data())
+        // Reasoning tokens count against max_tokens on the v4 models, so the
+        // ceiling has to sit far above any real answer: it bounds the bill, it
+        // does not set a length.
+        Http::assertSent(fn ($request) => $request['max_tokens'] === config('ai.max_output_tokens')
+            && $request['max_tokens'] >= 32000
             && $request['reasoning_effort'] === 'low');
     }
 

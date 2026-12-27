@@ -6,6 +6,8 @@ use App\Enums\ReportStatus;
 use App\Models\Report;
 use App\Models\ReportFinding;
 use App\Services\ReportFacts;
+use App\Support\ReportMetadata;
+use App\Support\ReportSections;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -56,7 +58,11 @@ class ParseReport implements ShouldQueue
         try {
             // Bounded reading: never Report::document() here - a real report
             // does not fit in memory decoded whole.
-            $facts = ReportFacts::forReport($report);
+            $document = ReportSections::of($report);
+            $metadata = ReportMetadata::check($document);
+            $facts = ReportFacts::from($document);
+            // Holds the whole text of the report; not needed past this point.
+            unset($document);
         } catch (Throwable $exception) {
             $this->fail($report, 'Nie udało się odczytać dokumentu: '.$exception->getMessage());
 
@@ -74,13 +80,14 @@ class ParseReport implements ShouldQueue
             $rows[$fingerprint] ??= [
                 'report_id' => $report->id,
                 'level' => $finding['level'],
-                'title' => $finding['title'],
-                'ip' => $finding['ip'],
-                'where' => $finding['where'],
-                'source' => $finding['source'],
+                'title' => self::fit($finding['title']),
+                'ip' => self::fit($finding['ip'], 45),
+                'where' => self::fit($finding['where']),
+                'source' => self::fit($finding['source']),
                 'cves' => json_encode($finding['cves']),
                 'confirmed' => $finding['confirmed'],
-                'note' => $finding['note'],
+                // A TEXT column, so counted in bytes.
+                'note' => $finding['note'] === null ? null : mb_strcut($finding['note'], 0, 65535),
                 'fingerprint' => $fingerprint,
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -95,6 +102,12 @@ class ParseReport implements ShouldQueue
             'personal_data' => $facts['personal_data'],
             'scan' => $facts['scan'],
             'gaps' => $facts['gaps'],
+            'exclusions' => $facts['exclusions'],
+            'to_verify' => array_slice($facts['to_verify'], 0, 100),
+            'risks_enabled' => $facts['risks_enabled'],
+            'probe_notes' => $facts['probe_notes'],
+            'operator_notes' => $facts['operator_notes'],
+            'metadata' => $metadata,
         ];
 
         DB::transaction(function () use ($report, $rows, $summary): void {
@@ -120,7 +133,7 @@ class ParseReport implements ShouldQueue
             ->where('status', ReportStatus::Parsing)
             ->update([
                 'status' => ReportStatus::Failed,
-                'parse_failure_reason' => 'Zadanie przerwane: '.($exception?->getMessage() ?? 'nieznany powód'),
+                'parse_failure_reason' => self::fit('Zadanie przerwane: '.($exception?->getMessage() ?? 'nieznany powód')),
             ]);
     }
 
@@ -130,7 +143,16 @@ class ParseReport implements ShouldQueue
 
         $report->forceFill([
             'status' => ReportStatus::Failed,
-            'parse_failure_reason' => $reason,
+            'parse_failure_reason' => self::fit($reason),
         ])->save();
+    }
+
+    /**
+     * Cut to the width of its column. MySQL refuses a longer value, and one long
+     * path would cost the whole report; the document keeps the full text.
+     */
+    private static function fit(?string $value, int $characters = 255): ?string
+    {
+        return $value === null ? null : mb_substr($value, 0, $characters);
     }
 }

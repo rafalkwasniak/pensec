@@ -59,4 +59,34 @@ class PublicPagesTest extends TestCase
                 ->assertSee('pensec-logo-print.png', false);
         }
     }
+
+    public function test_the_home_page_offers_the_quote_form(): void
+    {
+        $this->get('/')->assertSee('action="'.route('contact.lead').'"', false)->assertSee('name="message"', false);
+
+        $this->from('/')->followingRedirects()
+            ->post('/contact', ['name' => 'Jan', 'email' => 'niepoprawny', 'message' => 'Dwa zakłady'])
+            ->assertOk()
+            ->assertSee('Formularz wymaga poprawy zaznaczonych pól.')
+            ->assertSee('id="email-error"', false)
+            ->assertSee('Dwa zakłady');
+    }
+
+    public function test_every_plant_tab_controls_a_panel_and_one_is_chosen(): void
+    {
+        $html = $this->get('/')->getContent();
+
+        preg_match_all('/aria-controls="(miejsce-[a-z]+)"/', $html, $tabs);
+        $this->assertCount(4, $tabs[1]);
+        foreach ($tabs[1] as $panel) {
+            $this->assertStringContainsString('id="'.$panel.'"', $html);
+        }
+        $this->assertSame(1, substr_count($html, 'aria-selected="true"'));
+        $this->assertSame(1, substr_count($html, 'place-panel is-active'));
+    }
+
+    public function test_the_scope_page_lists_credential_hygiene(): void
+    {
+        $this->get('/tests')->assertSee('Higiena poświadczeń')->assertSee('Weryfikacja domyślnych haseł usług zdalnych');
+    }
 }

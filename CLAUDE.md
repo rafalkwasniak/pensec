@@ -397,7 +397,32 @@ One Blade trap cost real time here: a directive glued to a word character
 (`…czystym@endif`) is left uncompiled and surfaces as `syntax error, unexpected end of
 file`. Keep whitespace before `@if`/`@endif` in prose.
 
-### Light and dark theme
+**Build into another directory first.** `npx` can hang on this host before Vite even starts,
+and a build stopped half way leaves `public/build` empty, which breaks the live site. On
+2026-12-30 this took a second:
+`RAYON_NUM_THREADS=1 timeout 50 node node_modules/vite/bin/vite.js build --outDir <elsewhere> --emptyOutDir`.
+Then copy the new files into `public/build/assets` and move `manifest.json` in last.
+
+### The public site and its two stylesheets
+
+The new look ("Soczewka", approved 2026-12-30) is moved over in stages. Pages already moved
+extend `site.layout` and load `resources/css/site.css` and `resources/js/site.js`; the panel, the
+portal and the pages still waiting load `app.css`. The two sheets have separate token names and
+must not be loaded together. `partials/cookie-consent` stands on both kinds of page, so it carries
+its own styles and takes each colour from whichever sheet is there.
+
+- Moved: the home page. Waiting: `/tests`, `/jak-przebiega-audyt`, `/wiedza`, `/contact`,
+  `/polityka-prywatnosci` (stage 2), the course (stage 3).
+- `resources/js/plant.js` draws the plant on the home page. `data-building` on a tab is the
+  building's index there; the texts live in `home.blade.php`, so they are readable without
+  JavaScript. It stops drawing off screen and stands still under `prefers-reduced-motion`.
+- `site.css` serves both themes from one token set: light on `:root`, dark on
+  `:root[data-theme='dark']`. The switch and the stored choice are the shared `theme-boot`.
+- Onest and JetBrains Mono are served from `resources/fonts`, never from Google.
+- The course page must show the certificate exactly as it is issued. `course/certificate` and
+  `pdf/certificate` are two templates of one design: change both together.
+
+### Light and dark theme (`app.css`)
 
 One token set serves both themes. `@theme` in `resources/css/app.css` defines the dark
 values; `:root[data-theme='light']` re-points **the same names**, so no utility class
@@ -426,12 +451,12 @@ everything in `public/images/` is derived from them.
 ### Landing page
 
 Deliberately contains **nothing about the API** - no endpoints, no tokens, no contract.
-It is a client-facing page; the technical layer is internal. Keep it that way when
+The quote form is on it too (`site.lead-form`). It is a client-facing page; the technical layer is internal. Keep it that way when
 editing. Every claim about what the audit does must be backed by the probe; the engine
 spec on `/` and `/tests` is kept true to the firmware, not aspirational. There is no longer
 a "Stan prac" section - Rafał dropped it as not useful on a client page; the sections now
-are the two-report value, the engine spec, and the "Zasady badania" trust block (scope/NDA/
-verifying re-audit). Sample reports under `public/reports/` are generated from a synthetic,
+are the plant with example findings, the three documents, the steps, the nine areas, the
+questions, the course and the quote form. Sample reports under `public/reports/` are generated from a synthetic,
 anonymised scan - regenerate them if the report layout changes.
 
 ### Public pages: copy, buttons, SEO
@@ -439,12 +464,12 @@ anonymised scan - regenerate them if the report layout changes.
 - **Copy is impersonal and descriptive** ("jest przeprowadzany", never "przeprowadzamy" or
   "napisz do nas"), everywhere: pages, articles, privacy policy, portal, meta tags. No dashes
   in prose or titles; titles use `| Pensec`. Button labels may be imperative.
-- **Button rule, already true site-wide:** a button inside a card is `rounded-md` with a
+- **Button rule on the pages still using `app.css`:** a button inside a card is `rounded-md` with a
   `border-t border-ink-line pt-6` line above it; a button below a card, on the page background,
   is `rounded-full` with no line.
 - The CSS build is old; prefer utility classes some view already uses, or inline styles,
   over new ones (see "Building assets").
-- No shared public layout: each page carries its own nav, and includes `partials.og`,
+- Pages not yet moved to `site.layout` carry their own nav, and include `partials.og`,
   `partials.site-footer` and `partials.cookie-consent`. `SitemapController` lists the static
   routes plus the course and `/wiedza` manifests - add a new public page there.
 - Knowledge base: `resources/articles/articles.json` + `{slug}.md`, rendered like the course.

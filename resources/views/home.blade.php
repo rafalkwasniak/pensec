@@ -1,18 +1,9 @@
-<!DOCTYPE html>
-<html lang="pl" class="scroll-smooth" data-theme="dark">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Audyt bezpieczeństwa sieci wewnętrznej | Pensec</title>
-    <meta name="description" content="Pensec bada bezpieczeństwo sieci od środka. Sondy Raspberry Pi umieszczone w sieci przeprowadzają pełne badanie lokalnie i przekazują jeden kompletny raport.">
-    <link rel="icon" type="image/png" href="/favicon.png">
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <meta property="og:title" content="Badanie bezpieczeństwa sieci od środka | Pensec">
-    <meta property="og:description" content="Sondy Raspberry Pi umieszczone wewnątrz sieci badają jej bezpieczeństwo i przekazują kompletny raport.">
-    <meta property="og:image" content="{{ url('/images/pensec-logo-print.png') }}">
-    <meta property="og:type" content="website">
-    <meta property="og:locale" content="pl_PL">
-    <link rel="canonical" href="{{ url('/') }}">
+@extends('site.layout')
+
+@section('title', 'Audyt bezpieczeństwa sieci wewnętrznej | Pensec')
+@section('description', 'Pensec bada bezpieczeństwo sieci od środka. Sondy Raspberry Pi umieszczone w sieci przeprowadzają pełne badanie lokalnie i przekazują jeden kompletny raport.')
+
+@section('head')
     @php
         $ld = [
             '@context' => 'https://schema.org',
@@ -24,224 +15,187 @@
         ];
     @endphp
     <script type="application/ld+json">{!! json_encode($ld, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
-    @include('partials.theme-boot')
-    @vite('resources/css/app.css')
-</head>
-<body class="min-h-screen flex flex-col antialiased">
+@endsection
 
-    <div class="relative overflow-hidden">
-        <div class="pointer-events-none absolute inset-0 backdrop-glow"></div>
-        <div class="pointer-events-none absolute inset-0 backdrop-grid"></div>
+@php
+    // Od lewej do prawej, jak budynki na rysunku. `building` to numer budynku w resources/js/plant.js.
+    $places = [
+        ['id' => 'magazyn', 'building' => 3, 'name' => 'Magazyn i Wi-Fi',
+            'text' => 'Punkty dostępowe i terminale działają na dużej powierzchni, a ich zasięg często wychodzi poza budynek.',
+            'checks' => ['Zabezpieczenia WPA2 i WPA3', 'Ukryte punkty dostępowe', 'Omijanie kontroli portów (MAB)'],
+            'finding' => 'Uwierzytelnianie Wi-Fi można przechwycić z zewnątrz',
+            'effect' => 'Słabe hasło do sieci da się wtedy łamać poza zakładem.'],
+        ['id' => 'serwerownia', 'building' => 1, 'name' => 'Serwerownia',
+            'text' => 'Udziały plików, bazy danych i kontroler domeny przechowują to, co ma dla firmy największą wartość.',
+            'checks' => ['Udziały SMB bez hasła', 'Bazy danych i hasła domyślne', 'Anonimowy odczyt LDAP'],
+            'finding' => 'Udział „dokumenty” jest dostępny bez hasła',
+            'effect' => 'Kopię dokumentów może wykonać każdy, kto podłączy się do sieci.'],
+        ['id' => 'hala', 'building' => 2, 'name' => 'Hala produkcyjna',
+            'text' => 'Sterowniki i panele operatorskie rzadko mają własne zabezpieczenia, dlatego nie powinny być widoczne z biura.',
+            'checks' => ['Sterowniki Siemens S7', 'Modbus, PROFINET, BACnet', 'Izolacja sieci VLAN'],
+            'finding' => 'Sterownik jest widoczny z sieci biurowej',
+            'effect' => 'Awaria w biurze może przenieść się na linię produkcyjną.'],
+        ['id' => 'biuro', 'building' => 0, 'name' => 'Biuro',
+            'text' => 'Komputery, drukarki i telefony zwykle dzielą jeden segment sieci. Wystarczy jedno przejęte stanowisko, aby podsłuchiwać pozostałe.',
+            'checks' => ['Zatruwanie LLMNR i WPAD', 'Drukarki z domyślnym SNMP', 'Obce serwery DHCP'],
+            'finding' => 'Komputery odpowiadają na podrobione zapytania LLMNR',
+            'effect' => 'Obce urządzenie może przechwycić skróty haseł pracowników.'],
+    ];
+    $chosen = 'hala';
 
-        <!-- KONTENER NAWIGACJI -->
-    <div class="relative z-50 w-full flex justify-center px-4 sm:px-6 mt-6 mb-10">
-        
-        <!-- NAWIGACJA -->
-        <header class="flex min-w-0 max-w-full items-center gap-3 sm:gap-5 rounded-full border border-ink-line bg-ink-raised/70 px-4 sm:px-5 py-2 sm:py-2.5 shadow-lg backdrop-blur-md">
-            
-            <a href="/" class="group shrink-0 flex items-center hover:opacity-80 transition-opacity">
-                <img src="/images/pensec-logo.webp" alt="Pensec" width="768" height="256" class="theme-when-dark h-4 sm:h-5 w-auto">
-                <img src="/images/pensec-logo-light.webp" alt="Pensec" width="768" height="256" class="theme-when-light h-4 sm:h-5 w-auto">
-            </a>
+    $steps = [
+        ['Zakres i umowa', 'Ustalany jest zakres badania, zasady prowadzenia prac (Rules of Engagement) oraz poufność (NDA).'],
+        ['Badanie w sieci', 'Urządzenie umieszczone w sieci wykonuje testy lokalnie i automatycznie. Ruch pozostaje wewnątrz sieci.'],
+        ['Trzy dokumenty', 'Wynikiem jest raport menedżerski, raport ekspercki oraz przewodnik naprawy dla technika.'],
+        ['Naprawa i ponowny audyt', 'Po wdrożeniu poprawek przeprowadzany jest bezpłatny audyt potwierdzający ich skuteczność.'],
+    ];
 
-            <div class="h-4 w-px shrink-0 bg-ink-line"></div>
+    $areas = [
+        ['Mapowanie topologii', 'aktywne hosty i wersje usług'],
+        ['Skanowanie podatności', 'znane luki CVE, aplikacje, TLS'],
+        ['Automatyka przemysłowa', 'Modbus, PROFINET, BACnet'],
+        ['Bazy danych', 'MySQL, MSSQL, Oracle, Redis'],
+        ['Higiena poświadczeń', 'domyślne hasła SSH, FTP i baz danych'],
+        ['Usługi katalogowe', 'SMB, LDAP, polityka haseł'],
+        ['Przechwytywanie ruchu', 'LLMNR, WPAD, Rogue DHCP'],
+        ['Diagnostyka sieci', 'VLAN, BPDU Guard, ruch wychodzący'],
+        ['Bezpieczeństwo Wi-Fi', 'WPA2, WPA3, EAPOL'],
+    ];
 
-            <nav class="flex shrink min-w-0 items-center gap-4 sm:gap-5 overflow-x-auto hide-scrollbar">
-                <a href="/tests" class="shrink-0 transition-colors whitespace-nowrap text-xs sm:text-sm font-medium {{ request()->is('tests') ? 'text-chrome font-semibold' : 'text-muted hover:text-chrome' }}">
-                    Specyfikacja
-                </a>
-                <a href="/course" class="shrink-0 transition-colors whitespace-nowrap text-xs sm:text-sm font-medium {{ request()->is('course*') ? 'text-chrome font-semibold' : 'text-muted hover:text-chrome' }}">
-					Kurs
-				</a>
-                <a href="/contact" class="shrink-0 transition-colors whitespace-nowrap text-xs sm:text-sm font-medium {{ request()->is('contact') ? 'text-chrome font-semibold' : 'text-muted hover:text-chrome' }}">
-                    Kontakt
-                </a>
-            </nav>
-            
-            <div class="h-4 w-px shrink-0 bg-ink-line"></div>
-            
-            <div class="shrink-0 flex items-center">
-                @include('partials.theme-toggle')
+    $questions = [
+        ['Czy badanie zakłóci pracę sieci?', 'Priorytetem jest ciągłość pracy. Badanie przebiega w uzgodnionym zakresie i profilu intensywności, testy bardziej inwazyjne wymagają osobnej zgody, a segmenty z automatyką są traktowane szczególnie ostrożnie.'],
+        ['Ile trwa badanie?', 'Czas zależy od liczby aktywnych hostów, segmentów i usług. Badanie biegnie lokalnie, bez udziału personelu klienta, a przybliżony harmonogram jest ustalany razem z zakresem.'],
+        ['Kto zobaczy wyniki?', 'Wyniki trafiają wyłącznie do osób wskazanych przez klienta. Przed rozpoczęciem prac zawierana jest umowa o zachowaniu poufności (NDA).'],
+        ['Od czego zależy cena?', 'Największy wpływ ma skala sieci oraz obecność baz danych, usług katalogowych i automatyki przemysłowej. Do wyceny zwykle wystarcza krótki opis środowiska.'],
+    ];
+@endphp
+
+@section('content')
+    <section class="hero" aria-labelledby="h-start">
+        <div class="wrap hero-text">
+            <h1 id="h-start">Automatyczny audyt bezpieczeństwa</h1>
+            <p>System diagnostyczny przeprowadza testy penetracyjne wewnątrz sieci firmowych i przemysłowych. Wykrywa błędne konfiguracje i podatności, zanim zostaną wykorzystane.</p>
+            <div class="actions">
+                <a class="button" href="#wycena">Zamów wycenę</a>
+                <a class="button glass" href="/tests">Zakres badania</a>
             </div>
-            
-            <div class="h-4 w-px shrink-0 bg-ink-line"></div>
+        </div>
+        <canvas class="plant" id="plant" role="img" aria-label="Zakład przemysłowy. Wybrany budynek jest podświetlony i pokazuje urządzenia sieciowe wewnątrz."></canvas>
+    </section>
 
-            <a href="/panel/reports" class="shrink-0 text-xs sm:text-sm font-medium text-muted hover:text-chrome transition-colors whitespace-nowrap">
-                Panel
-            </a>
-            
-        </header>
-    </div>
-
-        <header class="relative mx-auto max-w-6xl px-6 pt-14 pb-20 text-center sm:pt-20">
-            <img src="/images/pensec-logo.webp" alt="Pensec" width="768" height="256"
-                 class="theme-when-dark logo-glow mx-auto w-64 sm:w-80">
-            <img src="/images/pensec-logo-light.webp" alt="Pensec" width="768" height="256"
-                 class="theme-when-light logo-glow mx-auto w-64 sm:w-80">
-
-            <p class="mt-10 text-xs uppercase tracking-[0.35em] text-brand">Pentest Security</p>
-
-            <h1 class="mt-6 text-balance text-4xl font-semibold leading-tight chrome-text sm:text-6xl">
-                Automatyczny audyt bezpieczeństwa
-            </h1>
-
-            <p class="mx-auto mt-6 max-w-2xl text-balance text-lg leading-relaxed text-muted">
-                Zaprojektowany od podstaw system diagnostyczny przeprowadza testy penetracyjne wewnątrz sieci firmowych i przemysłowych. Wykrywa błędne konfiguracje, ukryte podatności i otwarte wektory ataków, zanim zostaną wykorzystane. Wynikiem audytu jest raport zawierający informacje o brakach w zabezpieczeniach, wykaz diagnostyczny sieci oraz instrukcje dotyczące jej naprawy.
-            </p>
-            
-            <div class="mt-12 text-center">
-                <a href="/contact" class="inline-block rounded-full border border-ink-line bg-ink-raised px-6 py-2.5 text-sm font-medium text-chrome hover:border-brand transition-colors">
-                    Rozpocznij współpracę
-                </a>
-            </div>
-        </header>
-    </div>
-
-    <main class="flex-grow w-full mx-auto max-w-6xl px-6 py-10">
-
-        <!-- RAPORTY -->
-        <section id="raporty" class="border-t border-ink-line pt-20">
-            <h2 class="text-sm uppercase tracking-[0.25em] text-brand">Wartość raportu</h2>
-            <p class="mt-4 max-w-3xl text-2xl leading-snug chrome-text">
-                Jeden audyt, dwa dokumenty dostosowane do celu.
-            </p>
-
-            <div class="mt-12 grid gap-6 lg:grid-cols-2">
-                
-                <!-- KAFELEK 1: Menedżerski -->
-                <div class="card flex flex-col justify-between p-6">
-                    <div>
-                        <h3 class="text-xl font-semibold text-chrome">Raport Menedżerski</h3>
-                        
-                        <ul class="mt-6 space-y-3 text-sm leading-relaxed text-muted">
-                            @foreach ([
-                                'Zrozumiały opis stanu bezpieczeństwa sieci w kontekście ryzyka biznesowego.',
-                                'Wspiera wykazanie należytej staranności i przygotowanie do wymogów dyrektywy NIS2.',
-                                'Ułatwia podejmowanie strategicznych decyzji i alokację zasobów IT, dzięki jasnemu wskazaniu priorytetów naprawczych.',
-                            ] as $item)
-                                <li class="flex gap-3 items-start">
-                                    <span aria-hidden="true" class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand"></span>
-                                    <span>{{ $item }}</span>
-                                </li>
-                            @endforeach
-
-                            <li class="pt-4 pb-2">
-                                <span class="font-semibold text-chrome text-xs uppercase tracking-widest">Zawartość raportu:</span>
-                            </li>
-
-                            @foreach ([
-                                'Ocena ryzyka i skategoryzowana lista wykrytych luk.',
-                                'Wykaz aktywnych hostów, ich producentów oraz otwartych portów w warstwie sieciowej.',
-                                'Wyniki skanowania podatności i struktury webowej (CVE i aplikacje webowe).',
-                                'Ekspozycja poufnych poświadczeń, wycieki z LDAP, anonimowe udziały SMB i słabe hasła.',
-                                'Wykrywanie infrastruktury przemysłowej (ICS/OT) w otwartych segmentach sieci LAN.',
-                                'Diagnostyka sieci i bezpieczeństwo Wi-Fi, podatności na podsłuch, VLAN Hopping czy fałszywe DHCP.',
-                                'Wskazanie obowiązków ochrony danych osobowych (RODO), gdy badanie dotrze do danych wrażliwych, takich jak numery PESEL czy dane kart.',
-                                'Plan naprawy lub utrzymania, czyli uszeregowane według priorytetu zalecenia usunięcia wykrytych podatności.',
-                            ] as $item)
-                                <li class="flex gap-3 items-start">
-                                    <span aria-hidden="true" class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-line"></span>
-                                    <span>{{ $item }}</span>
-                                </li>
-                            @endforeach
-                        </ul>
-                    </div>
-                    
-                    <div class="mt-8 pt-6 border-t border-ink-line">
-                        <a href="/reports/pensec-raport-kliencki.pdf" target="_blank" class="block w-full text-center rounded-md border border-ink-line bg-ink-raised px-4 py-2.5 text-sm font-medium text-chrome hover:border-brand transition-colors cursor-pointer">
-                            Zobacz przykładowy Raport Menedżerski
-                        </a>
-                    </div>
+    <section class="places" aria-label="Miejsca w zakładzie">
+        <div class="places-inner">
+            <div class="places-glass glass">
+                <div class="place-tabs" role="tablist" aria-label="Wybór miejsca">
+                    @foreach ($places as $place)
+                        <button class="place-tab" id="tab-{{ $place['id'] }}" type="button" role="tab" data-building="{{ $place['building'] }}" aria-controls="miejsce-{{ $place['id'] }}" aria-selected="{{ $place['id'] === $chosen ? 'true' : 'false' }}" tabindex="{{ $place['id'] === $chosen ? 0 : -1 }}">{{ $place['name'] }}</button>
+                    @endforeach
                 </div>
-
-                <!-- KAFELEK 2: Ekspercki -->
-                <div class="card flex flex-col justify-between p-6">
-                    <div>
-                        <h3 class="text-xl font-semibold text-chrome">Raport Ekspercki</h3>
-                        
-                        <ul class="mt-6 space-y-3 text-sm leading-relaxed text-muted">
-                            @foreach ([
-                                'Skierowany do działów IT, precyzyjnie operujący numerami CVE, adresami IP i nazwami usług.',
-                                'Zawiera surowe zapisy, wyciągi z baz danych, przechwycone skróty haseł i zrzuty banerów.',
-                                'Plan naprawy stanowi inżynieryjną listę zadań do natychmiastowej zmiany konfiguracji w sprzęcie.',
-                            ] as $item)
-                                <li class="flex gap-3 items-start">
-                                    <span aria-hidden="true" class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand"></span>
-                                    <span>{{ $item }}</span>
-                                </li>
-                            @endforeach
-
-                            <li class="pt-4 pb-2">
-                                <span class="font-semibold text-chrome text-xs uppercase tracking-widest">Zawartość raportu:</span>
-                            </li>
-
-                            @foreach ([
-                                'Ocena ryzyka i skategoryzowana lista wykrytych luk.',
-                                'Wykaz aktywnych hostów, ich producentów oraz otwartych portów w warstwie sieciowej.',
-                                'Wyniki skanowania podatności i struktury webowej (CVE i aplikacje webowe).',
-                                'Ekspozycja poufnych poświadczeń, wycieki z LDAP, anonimowe udziały SMB i słabe hasła.',
-                                'Wykrywanie infrastruktury przemysłowej (ICS/OT) w otwartych segmentach sieci LAN.',
-                                'Diagnostyka sieci i bezpieczeństwo Wi-Fi, podatności na podsłuch, VLAN Hopping czy fałszywe DHCP.',
-                                'Wskazanie obowiązków ochrony danych osobowych (RODO), gdy badanie dotrze do danych wrażliwych, takich jak numery PESEL czy dane kart.',
-                                'Plan naprawy lub utrzymania, czyli uszeregowane według priorytetu zalecenia usunięcia wykrytych podatności.',
-                            ] as $item)
-                                <li class="flex gap-3 items-start">
-                                    <span aria-hidden="true" class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-line"></span>
-                                    <span>{{ $item }}</span>
-                                </li>
-                            @endforeach
-                        </ul>
-                    </div>
-
-                    <div class="mt-8 pt-6 border-t border-ink-line">
-                        <a href="/reports/pensec-raport-ekspercki.pdf" target="_blank" class="block w-full text-center rounded-md border border-ink-line bg-ink-raised px-4 py-2.5 text-sm font-medium text-chrome hover:border-brand transition-colors cursor-pointer">
-                            Zobacz przykładowy Raport Ekspercki
-                        </a>
-                    </div>
+                <div class="place-panels">
+                    @foreach ($places as $place)
+                        <div @class(['place-panel', 'is-active' => $place['id'] === $chosen]) id="miejsce-{{ $place['id'] }}" role="tabpanel" aria-labelledby="tab-{{ $place['id'] }}">
+                            <p>{{ $place['text'] }}</p>
+                            <ul>
+                                @foreach ($place['checks'] as $check)
+                                    <li><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5l4 4 8-9"/></svg>{{ $check }}</li>
+                                @endforeach
+                            </ul>
+                            <div>
+                                <p class="finding-label">Przykładowe ustalenie</p>
+                                <p class="finding-title">{{ $place['finding'] }}</p>
+                                <p class="finding-effect">{{ $place['effect'] }}</p>
+                            </div>
+                        </div>
+                    @endforeach
                 </div>
-
             </div>
-        </section>
+        </div>
+    </section>
 
-        <!-- SPECYFIKACJA -->
-        <section id="testy" class="mt-28 border-t border-ink-line pt-20">
-            <h2 class="text-sm uppercase tracking-[0.25em] text-brand">Silnik Audytowy</h2>
-            <p class="mt-4 max-w-3xl text-2xl leading-snug chrome-text">
-                Zakres wykonywanych testów penetracyjnych.
-            </p>
+    <section class="soft" aria-labelledby="h-dokumenty">
+        <div class="wrap section">
+            <h2 id="h-dokumenty" style="max-width: 18em">Jedno badanie, trzy dokumenty dla trzech czytelników</h2>
+            <p class="lead" style="max-width: 40em">Każdy dokument opisuje to samo ustalenie językiem odbiorcy. Poniżej dane przykładowe.</p>
+            <div class="documents">
+                <article class="document">
+                    <h3>Raport Menedżerski</h3>
+                    <p>Dla zarządu. Ryzyko biznesowe, priorytety i przygotowanie do wymogów NIS2.</p>
+                    <p class="excerpt quote">Dokumenty firmy są dostępne bez hasła dla każdego, kto podłączy się do sieci.</p>
+                    <a href="/reports/pensec-raport-kliencki.pdf" target="_blank" rel="noopener" aria-label="Zobacz przykładowy Raport Menedżerski (PDF)">Zobacz przykładowy raport</a>
+                </article>
+                <article class="document">
+                    <h3>Raport Ekspercki</h3>
+                    <p>Dla działu IT. Numery CVE, adresy IP, nazwy usług i zapis dowodów.</p>
+                    <p class="excerpt mono">192.168.10.24, 445/tcp<br>Sesja anonimowa SMB umożliwia odczyt udziału „dokumenty”.</p>
+                    <a href="/reports/pensec-raport-ekspercki.pdf" target="_blank" rel="noopener" aria-label="Zobacz przykładowy Raport Ekspercki (PDF)">Zobacz przykładowy raport</a>
+                </article>
+                <article class="document">
+                    <h3>Przewodnik naprawy</h3>
+                    <p>Dla technika. Kolejne kroki, polecenia i ustawienia do zmiany.</p>
+                    <p class="excerpt mono">map to guest = never<br>server signing = mandatory</p>
+                    <p>Zmiana wymaga kopii konfiguracji i okna serwisowego.</p>
+                </article>
+            </div>
+        </div>
+    </section>
 
-            <ol class="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                @foreach ([
-                    ['RECON / MAP', 'Mapowanie Topologii', 'Pasywna i aktywna identyfikacja w warstwie L2/L3 (arp-scan, Nmap). Sonda wykrywa aktywne hosty oraz rozpoznaje wersje uruchomionych usług.'],
-                    ['VULN / CVE', 'Skanowanie Podatności', 'Detekcja znanych luk przy użyciu silnika Nuclei oraz skryptów NSE (wycieki kodu, luki w aplikacjach webowych, przestarzałe protokoły SSL/TLS).'],
-                    ['ICS / OT', 'Infrastruktura Przemysłowa', 'Wykrywanie punktów końcowych sterowania przemysłowego (Modbus, PROFINET, BACnet, EtherCAT, CODESYS) widocznych w sieciach biurowych.'],
-                    ['DB / NOSQL', 'Bezpieczeństwo Baz Danych', 'Głęboki audyt (podatność na RCE, wycieki PII, braki haseł) dla m.in.: MySQL, PostgreSQL, MSSQL, Oracle, SAP HANA, MongoDB, Redis, Elasticsearch.'],
-                    ['AUTH / BRUTE', 'Higiena Poświadczeń', 'Słownikowa weryfikacja odporności usług krytycznych (SSH, FTP, bazy danych) przy użyciu list domyślnych i fabrycznych haseł producentów.'],
-                    ['AD / SMB', 'Usługi Katalogowe', 'Wyszukiwanie otwartych udziałów sieciowych (SMB Null Sessions) oraz detekcja wycieków struktury i polityk haseł z kontrolerów domeny (LDAP).'],
-                    ['MITM / SPOOF', 'Przechwytywanie Ruchu', 'Symulacja ataków w warstwie lokalnej: zatruwanie LLMNR/NBT-NS (Responder), Rogue DHCP, IPv6 Spoofing (mitm6) oraz WPAD Spoofing.'],
-                    ['L2 / L3', 'Diagnostyka Infrastruktury', 'Badanie konfiguracji przełączników i routerów: weryfikacja BPDU Guard, blokad Gratuitous ARP, izolacji VLAN (VLAN Hopping) oraz Egress Filtering.'],
-                    ['WLAN / 802.11', 'Bezpieczeństwo Wi-Fi', 'Pasywne przechwytywanie materiału kryptograficznego EAPOL (4-way handshakes) z eteru w celu weryfikacji podatności sieci WPA2/WPA3 na łamanie offline.'],
-                ] as [$step, $title, $body])
-                    <li class="card p-6">
-                        <span class="font-mono text-sm text-brand">{{ $step }}</span>
-                        <h3 class="mt-3 text-lg font-semibold text-chrome">{{ $title }}</h3>
-                        <p class="mt-2 text-sm leading-relaxed text-muted">{{ $body }}</p>
-                    </li>
+    <section class="wrap section" aria-labelledby="h-przebieg">
+        <div class="head-row">
+            <h2 id="h-przebieg">Od ustalenia zakresu do ponownego audytu</h2>
+            <a class="more" href="/jak-przebiega-audyt">Szczegóły przebiegu</a>
+        </div>
+        <ol class="steps">
+            @foreach ($steps as [$title, $text])
+                <li><h3>{{ $title }}</h3><p>{{ $text }}</p></li>
+            @endforeach
+        </ol>
+    </section>
+
+    <section class="navy" aria-labelledby="h-zakres">
+        <div class="wrap section split">
+            <div>
+                <h2 id="h-zakres">Dziewięć obszarów w jednym badaniu</h2>
+                <p class="lead">Od warstwy dostępowej, przez serwery i bazy danych, po automatykę przemysłową i sieć bezprzewodową.</p>
+                <a class="button on-colour" href="/tests">Pełna lista testów</a>
+            </div>
+            <ul class="areas">
+                @foreach ($areas as [$title, $text])
+                    <li><b>{{ $title }}</b><span>{{ $text }}</span></li>
                 @endforeach
-            </ol>
+            </ul>
+        </div>
+    </section>
 
-            <div class="mt-12 text-center">
-                <a href="/tests" class="inline-block rounded-full border border-ink-line bg-ink-raised px-6 py-2.5 text-sm font-medium text-chrome hover:border-brand transition-colors">
-                    Zobacz pełną specyfikację
-                </a>
+    <section class="wrap section split" aria-labelledby="h-pytania">
+        <div>
+            <h2 id="h-pytania">Pytania przed rozpoczęciem</h2>
+            <p class="lead"><a class="more" href="/wiedza">Wszystkie odpowiedzi w bazie wiedzy</a></p>
+        </div>
+        <div>
+            @foreach ($questions as [$question, $reply])
+                <details class="faq" @if ($loop->first) open @endif>
+                    <summary>{{ $question }}<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></summary>
+                    <p>{{ $reply }}</p>
+                </details>
+            @endforeach
+        </div>
+    </section>
+
+    <section class="brand" aria-labelledby="h-kurs">
+        <div class="wrap section split">
+            <h2 id="h-kurs">Kurs audytu infrastruktury wewnętrznej</h2>
+            <div>
+                <p>Te same obszary sprawdzane ręcznie, z terminala. Od fundamentów sieciowych po bazy danych i raport, z testem końcowym i imiennym certyfikatem.</p>
+                <a class="button on-colour" href="/course">Zobacz program kursu</a>
             </div>
-        </section>
+        </div>
+    </section>
 
-    </main>
-
-    @include('partials.site-footer')
-
-
-    @include('partials.cookie-consent')
-</body>
-</html>
+    <section class="wrap section split" id="wycena" aria-labelledby="h-wycena">
+        <div>
+            <h2 id="h-wycena">Wycena na podstawie krótkiego opisu</h2>
+            <p class="lead">Wystarczy przybliżona wielkość sieci, liczba lokalizacji i informacja, czy w zakładzie działa automatyka przemysłowa.</p>
+        </div>
+        <div>@include('site.lead-form')</div>
+    </section>
+@endsection

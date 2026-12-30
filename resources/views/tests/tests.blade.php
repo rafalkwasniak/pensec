@@ -197,6 +197,28 @@
                 </ul>
             </div>
 
+            <!-- AUTH / BRUTE -->
+            <div class="card p-6 sm:p-8">
+                <div class="flex items-center gap-3 border-b border-ink-line pb-4 mb-6">
+                    <span class="font-mono text-brand text-lg">>_</span>
+                    <h3 class="text-sm uppercase tracking-[0.25em] text-chrome font-semibold">Higiena poświadczeń</h3>
+                </div>
+                <ul class="space-y-4 text-sm text-muted">
+                    <li class="flex flex-col gap-1">
+                        <span class="text-chrome font-medium">Weryfikacja domyślnych haseł usług zdalnych</span>
+                        <div class="flex flex-wrap gap-2 font-mono text-xs"><span class="bg-ink-raised border border-ink-line px-2 py-0.5 rounded text-brand">Hydra</span><span class="bg-ink-raised border border-ink-line px-2 py-0.5 rounded text-brand">SSH</span><span class="bg-ink-raised border border-ink-line px-2 py-0.5 rounded text-brand">FTP</span></div>
+                    </li>
+                    <li class="flex flex-col gap-1">
+                        <span class="text-chrome font-medium">Weryfikacja słabych haseł kont baz danych</span>
+                        <div class="flex flex-wrap gap-2 font-mono text-xs"><span class="bg-ink-raised border border-ink-line px-2 py-0.5 rounded text-brand">MySQL</span><span class="bg-ink-raised border border-ink-line px-2 py-0.5 rounded text-brand">PostgreSQL</span><span class="bg-ink-raised border border-ink-line px-2 py-0.5 rounded text-brand">MSSQL</span></div>
+                    </li>
+                    <li class="flex flex-col gap-1">
+                        <span class="text-chrome font-medium">Pominięcie prób logowania w ostrożnym profilu badania</span>
+                        <div class="flex flex-wrap gap-2 font-mono text-xs"><span class="bg-ink-raised border border-ink-line px-2 py-0.5 rounded text-brand">SAFE</span></div>
+                    </li>
+                </ul>
+            </div>
+
             <!-- AD / SMB / SNMP -->
             <div class="card p-6 sm:p-8">
                 <div class="flex items-center gap-3 border-b border-ink-line pb-4 mb-6">

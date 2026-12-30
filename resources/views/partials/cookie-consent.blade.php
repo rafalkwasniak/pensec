@@ -9,29 +9,35 @@
     $gaId = config('pensec.analytics.ga_id');
     $gaId = is_string($gaId) && preg_match('/^G-[A-Z0-9]{4,20}$/', $gaId) && ! request()->is('panel*', 'portal*') ? $gaId : null;
 @endphp
-<div id="cookie-consent" class="fixed inset-x-0 bottom-0 z-50 hidden px-4 pb-4 sm:px-6">
-    <div class="mx-auto flex max-w-3xl flex-col gap-4 rounded-xl border border-ink-line bg-ink-raised/90 px-5 py-4 shadow-lg backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
-        <p class="text-xs leading-relaxed text-muted sm:text-sm">
+{{-- Własne style, bo panel stoi zarówno na stronach z site.css, jak i na tych z app.css:
+     każdy kolor bierze token z pierwszego arkusza albo, gdy go nie ma, z drugiego. --}}
+<style>
+    #cookie-consent { position: fixed; inset: auto 0 0; z-index: 50; padding: 0 16px 16px; }
+    #cookie-consent.hidden { display: none; }
+    #cookie-consent .cookie-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; max-width: 50rem; margin: 0 auto; padding: 16px 20px; border: 1px solid var(--line, var(--color-ink-line)); border-radius: 20px; background: var(--card, var(--color-ink-raised)); color: var(--muted, var(--color-muted)); box-shadow: 0 18px 40px -18px rgba(4, 12, 32, .55); }
+    #cookie-consent p { flex: 1 1 18rem; margin: 0; font-size: 14px; line-height: 1.5; }
+    #cookie-consent a { color: var(--link, var(--color-brand)); text-decoration: underline; }
+    #cookie-consent .cookie-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    #cookie-consent button { min-height: 44px; padding: 8px 18px; border: 1px solid var(--line-2, var(--color-ink-line)); border-radius: 22px; background: transparent; color: var(--text, var(--color-chrome)); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
+    #cookie-consent button:hover { border-color: var(--link, var(--color-brand)); }
+</style>
+<div id="cookie-consent" class="hidden">
+    <div class="cookie-box">
+        <p>
             @if ($gaId)
                 Serwis używa niezbędnych plików cookie, koniecznych do działania strony, oraz, wyłącznie za zgodą,
                 plików cookie Google Analytics służących do statystyk odwiedzin.
             @else
                 Serwis używa wyłącznie niezbędnych plików cookie, koniecznych do działania strony i utrzymania sesji. Bez śledzenia i profilowania.
             @endif
-            <a href="/polityka-prywatnosci" class="text-brand hover:underline">Polityka prywatności</a>.
+            <a href="/polityka-prywatnosci">Polityka prywatności</a>.
         </p>
-        <div class="flex shrink-0 gap-3">
+        <div class="cookie-actions">
             @if ($gaId)
-                <button data-consent="necessary" type="button" class="whitespace-nowrap rounded-md border border-ink-line px-4 py-2.5 text-sm font-medium text-muted transition-colors hover:border-brand hover:text-chrome">
-                    Tylko niezbędne
-                </button>
-                <button data-consent="all" type="button" class="whitespace-nowrap rounded-md border border-ink-line bg-ink-raised px-4 py-2.5 text-sm font-medium text-chrome transition-colors hover:border-brand">
-                    Akceptuję wszystkie
-                </button>
+                <button data-consent="necessary" type="button">Tylko niezbędne</button>
+                <button data-consent="all" type="button">Akceptuję wszystkie</button>
             @else
-                <button data-consent="1" type="button" class="whitespace-nowrap rounded-md border border-ink-line bg-ink-raised px-5 py-2.5 text-sm font-medium text-chrome transition-colors hover:border-brand">
-                    Akceptuję
-                </button>
+                <button data-consent="1" type="button">Akceptuję</button>
             @endif
         </div>
     </div>

@@ -44,7 +44,7 @@ Route::view('/polityka-prywatnosci', 'legal.privacy')->name('privacy');
 
 Route::get('/sitemap.xml', [SitemapController::class, 'index'])->name('sitemap');
 
-Route::view('/course', 'course.landing')->name('course');
+Route::get('/course', [CourseController::class, 'landing'])->name('course');
 // The book was taken off the site; its two addresses lead back to the course.
 Route::permanentRedirect('/course/ksiazka', '/course');
 Route::permanentRedirect('/course/po-kursie/ksiazka', '/course');

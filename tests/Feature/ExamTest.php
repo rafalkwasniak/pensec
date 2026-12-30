@@ -91,6 +91,20 @@ class ExamTest extends TestCase
             ->assertHeader('content-type', 'application/pdf');
     }
 
+    public function test_the_course_page_shows_the_certificate_as_it_is_issued(): void
+    {
+        $issued = view('course.certificate', ['certificate' => Certificate::issue('Imię Nazwisko', 100, 12, 12)])->render();
+        $sheet = fn (string $html): string => preg_replace(
+            ['/\s+/', '/<(\/?)(h1|p)(?= class="cert-name"|>)/', '/[0-9A-F]{4}(-[0-9A-F]{4}){2}/'],
+            [' ', '<$1p', 'ID'],
+            preg_match('/<div class="cert-fit">.*?<div class="cert-foot">.*?<\/div>/s', $html, $match) ? $match[0] : '',
+        );
+
+        $this->assertNotSame('', $sheet($issued));
+        $this->assertSame($sheet($issued), $sheet($this->get('/course')->getContent()));
+        $this->assertDatabaseCount('certificates', 1);
+    }
+
     public function test_the_pdf_certificate_says_the_same_as_the_page(): void
     {
         $certificate = Certificate::issue('Żaneta Łękawska-Ćwik', 100, 12, 12);

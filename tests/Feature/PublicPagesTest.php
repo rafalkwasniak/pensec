@@ -132,7 +132,7 @@ class PublicPagesTest extends TestCase
 
     public function test_a_page_never_loads_both_stylesheets(): void
     {
-        foreach (['/', '/tests', '/contact', '/jak-przebiega-audyt', '/wiedza', '/polityka-prywatnosci'] as $path) {
+        foreach (['/', '/tests', '/contact', '/jak-przebiega-audyt', '/wiedza', '/polityka-prywatnosci', '/course', '/course/00-wprowadzenie/01', '/course/exam'] as $path) {
             $html = $this->get($path)->getContent();
             $this->assertStringNotContainsString('assets/app-', $html, $path);
         }

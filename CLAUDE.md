@@ -405,13 +405,11 @@ Then copy the new files into `public/build/assets` and move `manifest.json` in l
 
 ### The public site and its two stylesheets
 
-The new look ("Soczewka", approved 2026-12-30) is moved over in stages. Pages already moved
-extend `site.layout` and load `resources/css/site.css` and `resources/js/site.js`; the panel, the
-portal and the pages still waiting load `app.css`. The two sheets have separate token names and
-must not be loaded together. `partials/cookie-consent` stands on both kinds of page, so it carries
-its own styles and takes each colour from whichever sheet is there.
+Every public page, the course included, extends `site.layout` and loads `resources/css/site.css`
+and `resources/js/site.js` (the look is called "Soczewka", approved 2026-12-30). The panel and the
+portal load `app.css`. The two sheets have separate token names and must not be loaded together.
+`partials/cookie-consent` carries its own styles and takes each colour from whichever sheet is there.
 
-- Moved: every public page except the course, which waits (stage 3).
 - `resources/scope.json` is the list of tests on `/tests`: areas, their place filter and their
   tools. It claims only what the probe does. The search in `site.js` shows itself, so without
   JavaScript the page is the plain full list.
@@ -422,8 +420,12 @@ its own styles and takes each colour from whichever sheet is there.
 - `site.css` serves both themes from one token set: light on `:root`, dark on
   `:root[data-theme='dark']`. The switch and the stored choice are the shared `theme-boot`.
 - Onest and JetBrains Mono are served from `resources/fonts`, never from Google.
-- The course page must show the certificate exactly as it is issued. `course/certificate` and
-  `pdf/certificate` are two templates of one design: change both together.
+- `resources/js/course.js` runs the course: ticks on opened lessons, the "Dane do poleceń" form that
+  fills the `[TARGET]`-style placeholders of a lesson's commands, chapter questions and the exam. A
+  new placeholder needs a label in `FIELDS` there; `[PASS]` is left out on purpose.
+- The certificate has one description for the browser: `course/certificate-sheet` with
+  `resources/css/certificate.css`, shown both on the certificate's own page and as the example on
+  `/course`. `pdf/certificate` is the same design for dompdf: change both together.
 
 ### Light and dark theme (`app.css`)
 
@@ -467,14 +469,13 @@ anonymised scan - regenerate them if the report layout changes.
 - **Copy is impersonal and descriptive** ("jest przeprowadzany", never "przeprowadzamy" or
   "napisz do nas"), everywhere: pages, articles, privacy policy, portal, meta tags. No dashes
   in prose or titles; titles use `| Pensec`. Button labels may be imperative.
-- **Button rule on the pages still using `app.css`:** a button inside a card is `rounded-md` with a
+- **Button rule in the panel and portal (`app.css`):** a button inside a card is `rounded-md` with a
   `border-t border-ink-line pt-6` line above it; a button below a card, on the page background,
   is `rounded-full` with no line.
-- The CSS build is old; prefer utility classes some view already uses, or inline styles,
+- The `app.css` build is old; prefer utility classes some view already uses, or inline styles,
   over new ones (see "Building assets").
-- The course pages, not yet moved to `site.layout`, carry their own nav, and include `partials.og`,
-  `partials.site-footer` and `partials.cookie-consent`. `SitemapController` lists the static
-  routes plus the course and `/wiedza` manifests - add a new public page there.
+- `SitemapController` lists the static routes plus the course and `/wiedza` manifests - add a new
+  public page there.
 - Knowledge base: `resources/articles/articles.json` + `{slug}.md`, rendered like the course.
   The FAQ was folded into it; `/faq` is a permanent redirect to `/wiedza`. Articles are drafts
   awaiting Rafał's edit and, like the landing page, claim only what the probe does.

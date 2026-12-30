@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Facades\File;
 use Tests\TestCase;
 
 class CourseTest extends TestCase
@@ -10,7 +11,46 @@ class CourseTest extends TestCase
     {
         $this->get('/course')
             ->assertOk()
-            ->assertSee('Kurs Pentesterski');
+            ->assertSee('Kurs audytu infrastruktury wewnętrznej');
+    }
+
+    public function test_the_programme_lists_every_lesson_of_the_manifest(): void
+    {
+        $chapters = File::json(resource_path('course/structure.json'))['chapters'];
+        $page = $this->get('/course');
+        $count = 0;
+
+        foreach ($chapters as $chapter) {
+            $page->assertSee($chapter['title']);
+            foreach ($chapter['lessons'] as $file => $title) {
+                $page->assertSee('href="/course/'.$chapter['dir'].'/'.$file.'"', false)->assertSee($title);
+                $count++;
+            }
+        }
+
+        $page->assertSee(count($chapters).' rozdziałów, '.$count.' lekcji, test końcowy')
+            ->assertSee('13 lekcji')
+            ->assertSee('4 lekcje')
+            ->assertDontSee('sprawdz-sie');
+    }
+
+    public function test_a_lesson_lists_its_chapter_and_marks_itself(): void
+    {
+        $html = $this->get('/course/02-dostep-l2/06')->assertOk()->getContent();
+
+        foreach (['01', '05', 'sprawdz-sie'] as $lesson) {
+            $this->assertStringContainsString('href="/course/02-dostep-l2/'.$lesson.'"', $html);
+        }
+        $this->assertStringNotContainsString('href="/course/03-', $html);
+        $this->assertMatchesRegularExpression('/data-lesson="02-dostep-l2\/06"\s+aria-current="page"/', $html);
+    }
+
+    public function test_the_chapter_questions_never_ship_the_answers(): void
+    {
+        $this->get('/course/02-dostep-l2/sprawdz-sie')
+            ->assertOk()
+            ->assertSee('type="radio"', false)
+            ->assertDontSee('correct');
     }
 
     public function test_start_redirects_to_the_first_lesson(): void

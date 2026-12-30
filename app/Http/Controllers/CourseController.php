@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Certificate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -71,6 +72,28 @@ class CourseController extends Controller
         return [$outline, $flatList];
     }
 
+    public function landing()
+    {
+        [$outline] = $this->outline();
+
+        // The programme lists real lessons; the "Sprawdź się" topics are steps
+        // inside a chapter and would only inflate the count.
+        $chapters = array_map(fn (array $chapter): array => [
+            'title' => $chapter['title'],
+            'lessons' => array_filter(
+                $chapter['files'],
+                fn (string $slug): bool => ! str_ends_with($slug, '/sprawdz-sie'),
+                ARRAY_FILTER_USE_KEY,
+            ),
+        ], $outline);
+
+        // Never saved: it only fills the same template a real certificate uses.
+        $example = new Certificate(['holder_name' => 'Imię Nazwisko', 'public_id' => '1A2B3C4D5E6F']);
+        $example->created_at = now();
+
+        return view('course.landing', ['chapters' => $chapters, 'example' => $example]);
+    }
+
     public function show(string $slug)
     {
         [$outline, $flatList] = $this->outline();
@@ -86,9 +109,10 @@ class CourseController extends Controller
 
         // Chapter context and topic title come from the outline for every slug,
         // whether a real lesson or a synthetic topic.
-        $chapterKicker = $outline[$currentDir]['kicker'] ?? '';
         $chapterTitle = $outline[$currentDir]['title'] ?? '';
         $topicTitle = $outline[$currentDir]['files'][$slug] ?? '';
+
+        $lessons = $outline[$currentDir]['files'];
 
         $currentIndex = array_search($slug, $flatList, true);
         $prev = $currentIndex > 0 ? $flatList[$currentIndex - 1] : null;
@@ -130,11 +154,10 @@ class CourseController extends Controller
         return view('course.reader', compact(
             'html',
             'slug',
-            'outline',
+            'lessons',
             'prev',
             'next',
             'readingTime',
-            'chapterKicker',
             'chapterTitle',
             'topicTitle',
             'nextText',

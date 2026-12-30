@@ -21,7 +21,8 @@ class ArticleController extends Controller
 
     public function show(string $slug): View
     {
-        $article = collect($this->manifest())->firstWhere('slug', $slug);
+        $articles = $this->manifest();
+        $article = collect($articles)->firstWhere('slug', $slug);
 
         abort_if($article === null, 404);
 
@@ -32,6 +33,7 @@ class ArticleController extends Controller
 
         return view('pages.wiedza-article', [
             'article' => $article,
+            'articles' => $articles,
             'html' => $html,
         ]);
     }

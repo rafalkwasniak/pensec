@@ -411,8 +411,11 @@ portal and the pages still waiting load `app.css`. The two sheets have separate 
 must not be loaded together. `partials/cookie-consent` stands on both kinds of page, so it carries
 its own styles and takes each colour from whichever sheet is there.
 
-- Moved: the home page. Waiting: `/tests`, `/jak-przebiega-audyt`, `/wiedza`, `/contact`,
-  `/polityka-prywatnosci` (stage 2), the course (stage 3).
+- Moved: every public page except the course, which waits (stage 3).
+- `resources/scope.json` is the list of tests on `/tests`: areas, their place filter and their
+  tools. It claims only what the probe does. The search in `site.js` shows itself, so without
+  JavaScript the page is the plain full list.
+- `site/questions` is the one copy of the questions on the home page and the process page.
 - `resources/js/plant.js` draws the plant on the home page. `data-building` on a tab is the
   building's index there; the texts live in `home.blade.php`, so they are readable without
   JavaScript. It stops drawing off screen and stands still under `prefers-reduced-motion`.
@@ -469,7 +472,7 @@ anonymised scan - regenerate them if the report layout changes.
   is `rounded-full` with no line.
 - The CSS build is old; prefer utility classes some view already uses, or inline styles,
   over new ones (see "Building assets").
-- Pages not yet moved to `site.layout` carry their own nav, and include `partials.og`,
+- The course pages, not yet moved to `site.layout`, carry their own nav, and include `partials.og`,
   `partials.site-footer` and `partials.cookie-consent`. `SitemapController` lists the static
   routes plus the course and `/wiedza` manifests - add a new public page there.
 - Knowledge base: `resources/articles/articles.json` + `{slug}.md`, rendered like the course.

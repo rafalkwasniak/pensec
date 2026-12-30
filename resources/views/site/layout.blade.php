@@ -1,6 +1,6 @@
 {{--
     Szablon stron publicznych. Strona podaje: title, description, content oraz
-    opcjonalnie head (np. dane strukturalne). Adres kanoniczny bierze się z trasy.
+    opcjonalnie head (np. dane strukturalne) i og_type. Adres kanoniczny bierze się z trasy.
 --}}
 <!DOCTYPE html>
 <html lang="pl" data-theme="dark">
@@ -12,6 +12,7 @@
     @include('partials.og', [
         'title' => html_entity_decode(View::yieldContent('title'), ENT_QUOTES),
         'description' => html_entity_decode(View::yieldContent('description'), ENT_QUOTES),
+        'type' => View::yieldContent('og_type', 'website'),
     ])
     <link rel="canonical" href="{{ url()->current() }}">
     <link rel="icon" type="image/png" href="/favicon.png">

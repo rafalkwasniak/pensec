@@ -21,7 +21,7 @@ class KnowledgeBaseTest extends TestCase
             ->assertSee('Czym jest wewnętrzny test penetracyjny')
             ->assertSee('assume breach')
             ->assertSee('"@type":"Article"', false)
-            ->assertSee('pensec-markdown', false);
+            ->assertSee('class="prose"', false);
     }
 
     public function test_an_unknown_article_is_not_found(): void

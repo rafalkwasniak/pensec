@@ -1,0 +1,297 @@
+{
+    "_comment": "Zakres badania pokazywany na /tests. Każdy wpis musi mieć pokrycie w tym, co robi sonda. place: klucz z places.",
+    "places": {
+        "biuro": "Biuro",
+        "serwery": "Serwery",
+        "produkcja": "Produkcja",
+        "siec": "Sieć",
+        "wifi": "Wi-Fi"
+    },
+    "areas": [
+        {
+            "title": "Mapowanie topologii",
+            "place": "siec",
+            "tests": [
+                {
+                    "name": "Pasywna i aktywna detekcja hostów warstwy L2",
+                    "tools": [
+                        "arp-scan"
+                    ]
+                },
+                {
+                    "name": "Skanowanie portów TCP i profilowanie wersji usług",
+                    "tools": [
+                        "Nmap -sV"
+                    ]
+                },
+                {
+                    "name": "Dynamiczne maskowanie fizycznego adresu MAC sondy",
+                    "tools": [
+                        "macchanger"
+                    ]
+                },
+                {
+                    "name": "Analiza najaktywniejszych urządzeń (Top Talkers) i wydajności łącza",
+                    "tools": [
+                        "tshark",
+                        "speedtest"
+                    ]
+                }
+            ]
+        },
+        {
+            "title": "Skanowanie podatności",
+            "place": "serwery",
+            "tests": [
+                {
+                    "name": "Wykrywanie podatności webowych (szablony i wywołania OAST)",
+                    "tools": [
+                        "Nuclei",
+                        "Custom Templates",
+                        "Interactsh"
+                    ]
+                },
+                {
+                    "name": "Wykrywanie znanych luk CVE na usługach sieciowych",
+                    "tools": [
+                        "Nmap NSE"
+                    ]
+                },
+                {
+                    "name": "Fuzzing struktur HTTP(S) w poszukiwaniu archiwów (.env, .bak, .sql)",
+                    "tools": [
+                        "Dirb"
+                    ]
+                },
+                {
+                    "name": "Audyt certyfikatów (daty wygaśnięcia) i przestarzałych protokołów (TLS 1.0, SSLv3)",
+                    "tools": [
+                        "ssl-enum-ciphers"
+                    ]
+                }
+            ]
+        },
+        {
+            "title": "Automatyka przemysłowa",
+            "place": "produkcja",
+            "tests": [
+                {
+                    "name": "Skanowanie dedykowanych portów automatyki (TCP/UDP/SCTP)",
+                    "tools": []
+                },
+                {
+                    "name": "Pobieranie strukturalnych banerów produkcyjnych (Module, Hardware Version)",
+                    "tools": [
+                        "Siemens S7"
+                    ]
+                },
+                {
+                    "name": "Identyfikacja protokołów sterowania",
+                    "tools": [
+                        "Modbus",
+                        "BACnet",
+                        "EtherNet/IP",
+                        "OPC UA",
+                        "DNP3",
+                        "PROFINET",
+                        "EtherCAT"
+                    ]
+                }
+            ]
+        },
+        {
+            "title": "Bazy danych",
+            "place": "serwery",
+            "tests": [
+                {
+                    "name": "Identyfikacja baz NoSQL/Cache bez uwierzytelnienia",
+                    "tools": [
+                        "Redis",
+                        "Elasticsearch",
+                        "MongoDB",
+                        "InfluxDB",
+                        "Cassandra",
+                        "Neo4j"
+                    ]
+                },
+                {
+                    "name": "Detekcja komercyjnych systemów Enterprise",
+                    "tools": [
+                        "Oracle",
+                        "IBM DB2",
+                        "SAP HANA"
+                    ]
+                },
+                {
+                    "name": "Ataki słownikowe i weryfikacja autoryzacji RDBMS",
+                    "tools": [
+                        "Hydra",
+                        "MySQL",
+                        "PostgreSQL",
+                        "MSSQL"
+                    ]
+                },
+                {
+                    "name": "Wykrywanie podatności RCE i Lateral Movement",
+                    "tools": [
+                        "UDF Injection",
+                        "COPY FROM PROGRAM",
+                        "xp_dirtree"
+                    ]
+                },
+                {
+                    "name": "Ekstrakcja danych wrażliwych (Wyszukiwanie numerów kart i PESEL w tabelach)",
+                    "tools": [
+                        "PII Radar"
+                    ]
+                }
+            ]
+        },
+        {
+            "title": "Higiena poświadczeń",
+            "place": "serwery",
+            "tests": [
+                {
+                    "name": "Weryfikacja domyślnych haseł usług zdalnych",
+                    "tools": [
+                        "Hydra",
+                        "SSH",
+                        "FTP"
+                    ]
+                },
+                {
+                    "name": "Weryfikacja słabych haseł kont baz danych",
+                    "tools": [
+                        "MySQL",
+                        "PostgreSQL",
+                        "MSSQL"
+                    ]
+                },
+                {
+                    "name": "Pominięcie prób logowania w ostrożnym profilu badania",
+                    "tools": [
+                        "SAFE"
+                    ]
+                }
+            ]
+        },
+        {
+            "title": "Usługi katalogowe",
+            "place": "serwery",
+            "tests": [
+                {
+                    "name": "Weryfikacja praw dostępu (SMB Null Sessions)",
+                    "tools": []
+                },
+                {
+                    "name": "Eksploracja udziałów sieciowych (Spidering)",
+                    "tools": [
+                        ".kdbx",
+                        ".ovpn",
+                        "unattend.xml"
+                    ]
+                },
+                {
+                    "name": "Pobieranie konfiguracji Password Policy z AD",
+                    "tools": [
+                        "rpcclient"
+                    ]
+                },
+                {
+                    "name": "Enumeracja kont użytkowników w domenie",
+                    "tools": [
+                        "enumdomusers"
+                    ]
+                },
+                {
+                    "name": "Testowanie wycieków z serwera LDAP (Anonymous Bind)",
+                    "tools": []
+                },
+                {
+                    "name": "Wykrywanie niezabezpieczonych agentów i urządzeń sieciowych (SNMP public community)",
+                    "tools": []
+                }
+            ]
+        },
+        {
+            "title": "Przechwytywanie ruchu",
+            "place": "biuro",
+            "tests": [
+                {
+                    "name": "Zatruwanie zapytań LLMNR / NBT-NS / mDNS (Tryb Pasywny i Aktywny)",
+                    "tools": [
+                        "Responder"
+                    ]
+                },
+                {
+                    "name": "Przechwytywanie skrótów kryptograficznych NetNTLMv2",
+                    "tools": []
+                },
+                {
+                    "name": "Podatność na przejęcie bramy w standardzie IPv6",
+                    "tools": [
+                        "mitm6"
+                    ]
+                },
+                {
+                    "name": "Weryfikacja podatności na fałszowanie ARP i przechwytywanie ruchu (ARP Spoofing)",
+                    "tools": []
+                },
+                {
+                    "name": "Wykrywanie Rogue DHCP oraz podatności autorytatywnego wpisu WPAD",
+                    "tools": []
+                }
+            ]
+        },
+        {
+            "title": "Diagnostyka infrastruktury",
+            "place": "siec",
+            "tests": [
+                {
+                    "name": "Badanie kondycji resolverów DNS i pomiary opóźnień (Latency)",
+                    "tools": []
+                },
+                {
+                    "name": "Iniekcja złośliwych ramek weryfikujących BPDU Guard",
+                    "tools": [
+                        "Scapy"
+                    ]
+                },
+                {
+                    "name": "Symulacja ominięcia segmentacji sieci (VLAN Hopping / QinQ)",
+                    "tools": []
+                },
+                {
+                    "name": "Badanie podatności portów na Network Access Control (MAB Bypass)",
+                    "tools": []
+                },
+                {
+                    "name": "Weryfikacja reguł Egress Filtering i portów wychodzących",
+                    "tools": []
+                }
+            ]
+        },
+        {
+            "title": "Bezpieczeństwo Wi-Fi",
+            "place": "wifi",
+            "tests": [
+                {
+                    "name": "Wymuszanie rygorystycznego trybu Monitor Mode",
+                    "tools": []
+                },
+                {
+                    "name": "Pasywne gromadzenie informacji o ukrytych punktach dostępowych",
+                    "tools": [
+                        "Channel Hopping"
+                    ]
+                },
+                {
+                    "name": "Przechwytywanie kryptograficznych uścisków dłoni WPA2/WPA3",
+                    "tools": [
+                        "EAPOL 4-way handshakes"
+                    ]
+                }
+            ]
+        }
+    ]
+}

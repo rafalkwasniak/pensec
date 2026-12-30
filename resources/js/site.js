@@ -71,3 +71,50 @@ if (canvas) {
     });
     canvas.addEventListener('pointerleave', () => { plant.h = -1; });
 }
+
+// Search and place filter on the scope page. The list itself is in the markup.
+const search = document.getElementById('scope-search');
+if (search) {
+    const input = document.getElementById('q');
+    const chips = Array.from(search.querySelectorAll('.chip'));
+    const count = document.getElementById('scope-count');
+    const empty = document.getElementById('scope-empty');
+    const plain = (text) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+    const areas = Array.from(document.querySelectorAll('.scope-area')).map((element) => ({
+        element,
+        title: plain(element.querySelector('h2').textContent),
+        tests: Array.from(element.querySelectorAll('li')).map((item) => ({ item, text: plain(item.textContent) })),
+    }));
+
+    const filter = () => {
+        const words = plain(input.value).split(/\s+/).filter(Boolean);
+        const place = chips.find((chip) => chip.getAttribute('aria-pressed') === 'true').dataset.place;
+        let total = 0;
+        areas.forEach(({ element, title, tests }) => {
+            let shown = 0;
+            tests.forEach(({ item, text }) => {
+                const match = (!place || element.dataset.place === place) && words.every((word) => (title + ' ' + text).includes(word));
+                item.hidden = !match;
+                shown += match;
+            });
+            element.hidden = shown === 0;
+            total += shown;
+        });
+        count.textContent = 'Liczba testów: ' + total;
+        empty.hidden = total > 0;
+    };
+    const press = (chip) => {
+        chips.forEach((other) => other.setAttribute('aria-pressed', String(other === chip)));
+        filter();
+    };
+
+    input.addEventListener('input', filter);
+    chips.forEach((chip) => chip.addEventListener('click', () => press(chip)));
+    document.getElementById('scope-reset').addEventListener('click', () => {
+        input.value = '';
+        press(chips[0]);
+        input.focus();
+    });
+    search.hidden = false;
+    filter(); // The browser may bring back a phrase typed before leaving the page.
+}

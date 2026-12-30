@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Facades\File;
 use Tests\TestCase;
 
 class PublicPagesTest extends TestCase
@@ -41,9 +42,8 @@ class PublicPagesTest extends TestCase
     {
         $this->get('/')->assertSee('rel="canonical"', false);
 
-        // The two pages that had no visible title now carry a heading for crawlers.
-        $this->get('/tests')->assertSee('rel="canonical"', false)->assertSee('Specyfikacja silnika audytu');
-        $this->get('/contact')->assertSee('rel="canonical"', false)->assertSee('Kontakt i zamówienie audytu bezpieczeństwa sieci');
+        $this->get('/tests')->assertSee('rel="canonical"', false)->assertSee('Pełny zakres badania');
+        $this->get('/contact')->assertSee('rel="canonical"', false)->assertSee('Wycena i pytania');
     }
 
     public function test_the_retired_faq_redirects_to_the_knowledge_base(): void
@@ -88,5 +88,53 @@ class PublicPagesTest extends TestCase
     public function test_the_scope_page_lists_credential_hygiene(): void
     {
         $this->get('/tests')->assertSee('Higiena poświadczeń')->assertSee('Weryfikacja domyślnych haseł usług zdalnych');
+    }
+
+    public function test_the_scope_page_shows_every_test_from_the_scope_file(): void
+    {
+        $scope = File::json(resource_path('scope.json'));
+        $page = $this->get('/tests')->assertSee('id="scope-search"', false);
+        $count = 0;
+
+        foreach ($scope['areas'] as $area) {
+            $this->assertArrayHasKey($area['place'], $scope['places']);
+            $page->assertSee($area['title']);
+            foreach ($area['tests'] as $test) {
+                $page->assertSee($test['name']);
+                $count++;
+            }
+        }
+
+        $page->assertSee('Liczba testów: '.$count);
+    }
+
+    public function test_the_contact_page_shows_what_to_correct_in_the_form(): void
+    {
+        $this->from('/contact')->followingRedirects()
+            ->post('/contact', ['name' => 'Jan', 'email' => 'niepoprawny', 'message' => 'Dwa zakłady'])
+            ->assertOk()
+            ->assertSee('Wycena i pytania')
+            ->assertSee('id="email-error"', false)
+            ->assertSee('Dwa zakłady');
+    }
+
+    public function test_an_article_lists_the_others_and_marks_itself(): void
+    {
+        $articles = File::json(resource_path('articles/articles.json'));
+        $articles = $articles['articles'] ?? $articles;
+        $html = $this->get('/wiedza/'.$articles[0]['slug'])->assertOk()->getContent();
+
+        foreach ($articles as $article) {
+            $this->assertStringContainsString('href="/wiedza/'.$article['slug'].'"', $html);
+        }
+        $this->assertSame(1, preg_match_all('/<a href="\/wiedza\/[^"]+"\s+aria-current="page"/', $html));
+    }
+
+    public function test_a_page_never_loads_both_stylesheets(): void
+    {
+        foreach (['/', '/tests', '/contact', '/jak-przebiega-audyt', '/wiedza', '/polityka-prywatnosci'] as $path) {
+            $html = $this->get($path)->getContent();
+            $this->assertStringNotContainsString('assets/app-', $html, $path);
+        }
     }
 }

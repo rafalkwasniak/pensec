@@ -161,17 +161,6 @@
                         <span id="checkpoint-score" class="font-mono text-sm text-muted"></span>
                     </div>
                 </div>
-                @elseif($bookTopic ?? false)
-                <!-- KSIĄŻKA: zajawka na końcu kursu -->
-                <article class="pensec-markdown">
-                    <p>Ten kurs wyrósł z wieloletniej praktyki z bazami danych. Jeżeli chcesz pogłębić ten obszar, autor kursu przygotował poświęconą mu książkę.</p>
-                    <p>Pełny opis, zawartość i okładka znajdują się na osobnej stronie.</p>
-                </article>
-                <div class="mt-8">
-                    <a href="/course/ksiazka" class="inline-block rounded-md border border-ink-line bg-ink-raised px-6 py-3 text-sm font-medium text-chrome transition-colors hover:border-brand">
-                        Zobacz książkę
-                    </a>
-                </div>
                 @else
                 <!-- TREŚĆ MD -->
                 <article class="pensec-markdown">

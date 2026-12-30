@@ -48,11 +48,6 @@
                 <a href="/course" class="shrink-0 transition-colors whitespace-nowrap text-xs sm:text-sm font-medium {{ request()->is('course*') ? 'text-chrome font-semibold' : 'text-muted hover:text-chrome' }}">
                     Kurs
                 </a>
-                {{-- Zakładka książki - odsłonić, gdy książka będzie gotowa (strona /course/ksiazka już istnieje).
-                <a href="/course/ksiazka" class="shrink-0 transition-colors whitespace-nowrap text-xs sm:text-sm font-medium {{ request()->is('course/ksiazka') ? 'text-chrome font-semibold' : 'text-muted hover:text-chrome' }}">
-                    Książka
-                </a>
-                --}}
                 <a href="/contact" class="shrink-0 transition-colors whitespace-nowrap text-xs sm:text-sm font-medium {{ request()->is('contact') ? 'text-chrome font-semibold' : 'text-muted hover:text-chrome' }}">
                     Kontakt
                 </a>

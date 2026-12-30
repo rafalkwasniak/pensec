@@ -20,7 +20,6 @@ class SitemapController extends Controller
             route('tests'),
             route('contact'),
             route('course'),
-            route('course.book'),
             route('course.exam'),
             route('process'),
             route('wiedza.index'),

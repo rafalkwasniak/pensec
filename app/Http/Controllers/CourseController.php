@@ -68,16 +68,6 @@ class CourseController extends Controller
             ];
         }
 
-        // Closing chapter, after all course content: the book.
-        if ($flatList !== []) {
-            $outline['po-kursie'] = [
-                'kicker' => 'Po kursie',
-                'title' => 'Materiały dodatkowe',
-                'files' => ['po-kursie/ksiazka' => 'Książka o bazach danych'],
-            ];
-            $flatList[] = 'po-kursie/ksiazka';
-        }
-
         return [$outline, $flatList];
     }
 
@@ -108,20 +98,17 @@ class CourseController extends Controller
         if ($next !== null) {
             if (str_ends_with($next, '/sprawdz-sie')) {
                 $nextText = 'Sprawdź się';
-            } elseif (str_starts_with($next, 'po-kursie/')) {
-                $nextText = 'Po kursie';
             } elseif (explode('/', $next)[0] !== $currentDir) {
                 $nextText = 'Następny rozdział';
             }
         }
 
-        // Three kinds of page: a checkpoint topic, the book topic, or a real
-        // lesson. Checkpoint answers stay off the page; grading is server-side.
+        // Two kinds of page: a checkpoint topic or a real lesson. Checkpoint
+        // answers stay off the page; grading is server-side.
         $html = '';
         $readingTime = null;
         $checkpoint = null;
         $checkpointChapter = null;
-        $bookTopic = false;
 
         if (str_ends_with($slug, '/sprawdz-sie')) {
             $checkpoint = array_map(
@@ -129,8 +116,6 @@ class CourseController extends Controller
                 $this->checkpoints()[$currentDir]['questions'] ?? [],
             );
             $checkpointChapter = $currentDir;
-        } elseif ($slug === 'po-kursie/ksiazka') {
-            $bookTopic = true;
         } else {
             // Lesson content is authored in the repo, but escaping raw HTML and
             // refusing unsafe link schemes is cheap defence-in-depth. Fenced
@@ -155,7 +140,6 @@ class CourseController extends Controller
             'nextText',
             'checkpoint',
             'checkpointChapter',
-            'bookTopic',
         ));
     }
 

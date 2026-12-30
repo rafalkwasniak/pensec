@@ -29,6 +29,19 @@ class CourseTest extends TestCase
             ->assertSee('Początek kursu');
     }
 
+    public function test_the_former_book_addresses_lead_to_the_course(): void
+    {
+        $this->get('/course/ksiazka')->assertStatus(301)->assertRedirect('/course');
+        $this->get('/course/po-kursie/ksiazka')->assertStatus(301)->assertRedirect('/course');
+    }
+
+    public function test_the_last_topic_leads_to_the_exam(): void
+    {
+        $this->get('/course/08-raport/sprawdz-sie')
+            ->assertOk()
+            ->assertSee('Rozpocznij egzamin');
+    }
+
     public function test_a_lesson_absent_from_the_manifest_is_not_found(): void
     {
         // The file pattern matches, but the manifest does not list it.

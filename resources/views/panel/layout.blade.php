@@ -32,6 +32,7 @@
                         ['panel.leads.index', 'Wiadomości', 'panel/leads*'],
                         ['panel.clients.index', 'Klienci', 'panel/clients*'],
                         ['panel.administrators.index', 'Administratorzy', 'panel/administrators*'],
+                        ['panel.api.show', 'API', 'panel/api*'],
                         ['panel.account.edit', 'Konto', 'panel/account*'],
                     ] as [$route, $label, $pattern])
                         <a href="{{ route($route) }}"

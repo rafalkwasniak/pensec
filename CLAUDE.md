@@ -526,6 +526,10 @@ carries `auth.session`; `Auth::logoutOtherDevices()` alone re-hashes and nothing
   keep those cases if the route is touched.
 - The reference UI (Scalar) is vendored in `public/vendor/scalar/` rather than loaded from
   a CDN.
+- The integration guide in the panel (`/panel/api`, PDF at `/panel/api/pdf`) has one source,
+  `resources/docs/api.md`, in Polish. `ApiDocumentationTest` holds its codes, statuses and limits
+  to the code, so a new error code needs a row there. `ApiDocumentation::UPDATED_AT` is raised by
+  hand with every change of the text.
 
 ### Report progress
 

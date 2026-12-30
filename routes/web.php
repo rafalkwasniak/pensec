@@ -12,6 +12,7 @@ use App\Http\Controllers\ExamController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\Panel\AccountController;
 use App\Http\Controllers\Panel\AdministratorController;
+use App\Http\Controllers\Panel\ApiDocumentationController;
 use App\Http\Controllers\Panel\ClientController;
 use App\Http\Controllers\Panel\ClientPasswordLinkController;
 use App\Http\Controllers\Panel\DeviceController;
@@ -117,6 +118,9 @@ Route::prefix('panel')->name('panel.')->middleware('panel.locale')->group(functi
         Route::get('administrators/new', [AdministratorController::class, 'create'])->name('administrators.create');
         Route::post('administrators', [AdministratorController::class, 'store'])->name('administrators.store');
         Route::post('administrators/{administrator}/delete', [AdministratorController::class, 'destroy'])->name('administrators.destroy');
+
+        Route::get('api', [ApiDocumentationController::class, 'show'])->name('api.show');
+        Route::get('api/pdf', [ApiDocumentationController::class, 'pdf'])->name('api.pdf');
 
         Route::get('account', [AccountController::class, 'edit'])->name('account.edit');
         Route::post('account', [AccountController::class, 'update'])->name('account.update');

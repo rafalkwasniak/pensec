@@ -32,7 +32,7 @@
         .rule { width: 46.3pt; height: 3.37pt; margin: 25.26pt auto; background: #2aaeff; }
         .name { font-size: 38.73pt; line-height: 0.827; font-weight: 700; color: #111827; letter-spacing: -0.39pt; text-transform: uppercase; word-wrap: break-word; position: relative; top: -0.8pt; }
         .name-other { font-family: 'DejaVu Sans', sans-serif; }
-        .desc { font-size: 14.73pt; line-height: 1.353; letter-spacing: 0.11pt; color: #374151; margin: 0 24.4pt; position: relative; top: -2.7pt; }
+        .desc { font-size: 14.73pt; line-height: 1.353; letter-spacing: 0.11pt; color: #374151; margin: 0 6pt; position: relative; top: -2.7pt; }
         .foot { position: absolute; top: 503.5pt; left: 59.8pt; width: 722.3pt; border-collapse: collapse; border-top: 0.6pt solid #e5e7eb; }
         .foot td { width: 33.33%; padding: 21.05pt 0 0; font-family: 'JetBrains Mono', monospace; font-weight: 400; font-size: 10.94pt; line-height: 0.91; letter-spacing: 1.8pt; color: #9ca3af; }
         .foot .mid { text-align: center; color: #111827; letter-spacing: 2.35pt; padding-left: 32.8pt; }
@@ -49,9 +49,8 @@
                 <div @class(['name', 'name-other' => ! $latin])>{{ $certificate->holder_name }}</div>
                 <div class="rule"></div>
                 <div class="desc">
-                    Ukończył z wynikiem pozytywnym szkolenie z oceny ekspozycji infrastruktury
-                    wewnętrznej, obejmujące rozpoznanie, enumerację usług oraz analizę baz danych
-                    i raportowanie.
+                    Szkolenie z oceny ekspozycji infrastruktury wewnętrznej, obejmujące rozpoznanie,<br>
+                    enumerację usług oraz analizę baz danych i raportowanie, ukończone z wynikiem pozytywnym.
                 </div>
             </td>
         </tr>

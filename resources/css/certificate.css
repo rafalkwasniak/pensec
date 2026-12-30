@@ -27,7 +27,7 @@
 .cert-fit .cert-title { margin: 0; font-size: 1.5cqw; font-weight: 500; color: #6b7280; letter-spacing: 0.3em; text-transform: uppercase; }
 .cert-fit .cert-rule { width: 5.5cqw; height: 0.4cqw; margin: 3cqw auto; background: #12a5ff; opacity: 0.9; }
 .cert-fit .cert-name { margin: 0; font-size: 4.6cqw; line-height: 1.1; font-weight: 700; color: #111827; letter-spacing: -0.01em; text-transform: uppercase; word-break: break-word; }
-.cert-fit .cert-desc { margin: 0; max-width: 80cqw; font-size: 1.75cqw; font-weight: 300; line-height: 1.8; color: #374151; }
+.cert-fit .cert-desc { margin: 0; font-size: 1.75cqw; font-weight: 300; line-height: 1.8; color: #374151; }
 .cert-fit .cert-foot {
     display: flex; justify-content: space-between; align-items: center;
     border-top: 1px solid #e5e7eb; padding-top: 2.5cqw;

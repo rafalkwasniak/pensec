@@ -56,7 +56,7 @@ class PublicPagesTest extends TestCase
         foreach (['/tests', '/contact', '/course', '/jak-przebiega-audyt', '/wiedza', '/polityka-prywatnosci'] as $path) {
             $this->get($path)
                 ->assertSee('property="og:title"', false)
-                ->assertSee('pensec-logo-print.png', false);
+                ->assertSee('images/pensec-share.png', false);
         }
     }
 
@@ -136,5 +136,21 @@ class PublicPagesTest extends TestCase
             $html = $this->get($path)->getContent();
             $this->assertStringNotContainsString('assets/app-', $html, $path);
         }
+    }
+
+    public function test_the_share_image_has_the_size_the_card_declares(): void
+    {
+        $this->assertSame([1200, 630], array_slice(getimagesize(public_path('images/pensec-share.png')), 0, 2));
+    }
+
+    public function test_a_wrong_address_leads_back_to_the_site(): void
+    {
+        $this->get('/nie-ma-takiej-strony')
+            ->assertNotFound()
+            ->assertSee('Nie ma takiej strony')
+            ->assertSee('href="/tests"', false);
+
+        // The probe still gets JSON, not a web page.
+        $this->get('/api/v1/nie-ma')->assertNotFound()->assertJsonStructure(['message']);
     }
 }

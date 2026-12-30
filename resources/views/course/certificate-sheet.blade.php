@@ -14,9 +14,8 @@
                 <{{ $nameTag }} class="cert-name">{{ $certificate->holder_name }}</{{ $nameTag }}>
                 <div class="cert-rule"></div>
                 <p class="cert-desc">
-                    Ukończył z wynikiem pozytywnym szkolenie z oceny ekspozycji infrastruktury
-                    wewnętrznej, obejmujące rozpoznanie, enumerację usług oraz analizę baz danych
-                    i raportowanie.
+                    Szkolenie z oceny ekspozycji infrastruktury wewnętrznej, obejmujące rozpoznanie,<br>
+                    enumerację usług oraz analizę baz danych i raportowanie, ukończone z wynikiem pozytywnym.
                 </p>
             </div>
 

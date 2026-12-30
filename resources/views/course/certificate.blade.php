@@ -16,23 +16,25 @@
             background: #0b0f19;
             font-family: 'Inter', sans-serif;
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
-            padding: 16px;
+            gap: 12px;
+            padding: 12px;
         }
 
-        /* Action bar, never printed. */
-        .actions { position: fixed; top: 16px; right: 16px; z-index: 50; display: flex; gap: 8px; }
+        /* Action bar, never printed. It stands above the sheet, so it can never cover it. */
+        .actions { display: flex; justify-content: flex-end; gap: 8px; }
         .actions a {
             font-size: 14px; text-decoration: none; border-radius: 8px; padding: 8px 16px;
             border: 1px solid rgba(255, 255, 255, 0.12); background: #141a28; color: #e7ecf5;
         }
         .actions a.secondary { color: #8a97ab; }
 
-        /* The box fits inside both axes of the viewport; its height follows from the A4 ratio. */
-        .cert-fit {
-            width: min(94vw, calc(90vh * 1123 / 794));
-            width: min(94vw, calc(90dvh * 1123 / 794));
+        /* Fits both axes of the viewport beside the action bar; the height follows from the A4 ratio. */
+        .actions, .cert-fit {
+            width: min(94vw, calc((100vh - 88px) * 1123 / 794));
+            width: min(94vw, calc((100dvh - 88px) * 1123 / 794));
         }
         .cert-fit .cert-frame { box-shadow: 0 0 80px rgba(0, 0, 0, 0.8); }
 

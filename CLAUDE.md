@@ -474,6 +474,9 @@ anonymised scan - regenerate them if the report layout changes.
   is `rounded-full` with no line.
 - The `app.css` build is old; prefer utility classes some view already uses, or inline styles,
   over new ones (see "Building assets").
+- `public/images/pensec-share.png` (1200x630) is the link preview of every public page: a capture of
+  the home page's plant, to be redone when that drawing changes. `errors/404` serves every wrong
+  web address, the panel's and portal's too; under `/api` the answer stays JSON.
 - `SitemapController` lists the static routes plus the course and `/wiedza` manifests - add a new
   public page there.
 - Knowledge base: `resources/articles/articles.json` + `{slug}.md`, rendered like the course.

@@ -90,4 +90,14 @@ class ExamTest extends TestCase
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf');
     }
+
+    public function test_the_pdf_certificate_says_the_same_as_the_page(): void
+    {
+        $certificate = Certificate::issue('Żaneta Łękawska-Ćwik', 100, 12, 12);
+        $text = fn (string $view): string => trim(preg_replace('/\s+/u', ' ', strip_tags(preg_replace(
+            '#<head>.*?</head>|<div class="actions">.*?</div>#s', '', view($view, ['certificate' => $certificate])->render(),
+        ))));
+
+        $this->assertSame($text('course.certificate'), $text('pdf.certificate'));
+    }
 }
